@@ -1,0 +1,151 @@
+<h1 align="center">
+  <img src="icons/icon.png" width="40" height="40" align="absmiddle" alt=""> Lulu MD
+</h1>
+
+<p align="center">
+  <strong>Markdown for technical writing</strong><br>
+  Edit Mermaid diagrams in your local Markdown files. Share a PDF for review or a Word file with editable equations.
+</p>
+
+<p align="center">
+  <a href="https://github.com/openmty/lulu-markdown/releases/latest"><strong>Download for Windows or macOS</strong></a> ·
+  <a href="#try-the-example">Try the example</a> ·
+  <a href="#run-from-source">Run from source</a> ·
+  <a href="README.md">简体中文</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/en/editor-nord.png">
+  <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD showing two local workspaces alongside a short link design document with a Mermaid flowchart and numbered TypeScript code">
+</picture>
+
+## Inside a design document
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>Edit a diagram in place</strong></p>
+      <p>Double-click a flowchart to rename nodes, draw connections, or edit Mermaid source. Apply the changes to update the Markdown block.</p>
+      <a href=".github/screenshots/en/mermaid.png"><img src=".github/screenshots/en/mermaid.png" alt="Dark flowchart editor with a new 404 branch on the canvas and Mermaid source on the right" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>Keep your selection</strong></p>
+      <p>Select text and click &lt;&gt; to jump to the matching source. Code blocks have their own line numbers and highlighting for over 190 languages.</p>
+      <a href=".github/screenshots/en/source.png"><img src=".github/screenshots/en/source.png" alt="Dracula theme showing the Markdown source and highlighted TypeScript" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>Edit tables and equations</strong></p>
+      <p>Click a cell to add or delete rows and columns. Double-click a formula to edit LaTeX. Export equations as images or editable Word objects.</p>
+      <a href=".github/screenshots/en/tables-export.png"><img src=".github/screenshots/en/tables-export.png" alt="Table controls, a rendered hit rate formula, and the DOCX equation menu" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>Match diagrams to your theme</strong></p>
+      <p>Choose from nine themes and five UI languages. Mermaid labels, edges, and nodes adapt to the editor. Exports keep a light palette for print.</p>
+      <a href=".github/screenshots/en/themes.png"><img src=".github/screenshots/en/themes.png" alt="Appearance settings with nine theme swatches and a language selector" width="100%"></a>
+    </td>
+  </tr>
+</table>
+
+## Download and install
+
+[Latest release](https://github.com/openmty/lulu-markdown/releases/latest) · [v0.1.0 release notes](https://github.com/openmty/lulu-markdown/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/SHA256SUMS.txt)
+
+These links download **v0.1.0**. On Windows, the portable EXE runs without installation. On macOS, check **About This Mac** to identify your processor.
+
+| Platform | Install | Alternative |
+| --- | --- | --- |
+| Windows x64 (Intel / AMD) | [EXE installer](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-installer.exe) | [Portable EXE](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-portable.exe) |
+| Windows ARM64 | [EXE installer](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-installer.exe) | [Portable EXE](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-portable.exe) |
+| macOS Apple Silicon (arm64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.zip) |
+| macOS Intel (x64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.zip) |
+
+> Windows builds are unsigned. macOS builds use an ad hoc signature and have not been notarized by Apple. Your system may show a warning or block the app.
+
+## Try the example
+
+On first launch, Lulu MD uses Simplified Chinese and the Light theme. Click the gear beside Search and select **English** under **界面语言** to switch languages.
+
+Open [Caching short links](.github/examples/short-links.en.md) on GitHub and click **Download raw file**. In Lulu MD, click **＋** at the top left to add the containing folder, then open `short-links.en.md` from the sidebar.
+
+**Add a 404 branch to the flowchart.** Double-click the diagram. In the source pane, change `flowchart LR` to `flowchart TD` and replace `D --> E(Fill cache)` with these two lines.
+
+```text
+D -->|Found| E(Fill cache)
+D -->|Missing| F(Return 404)
+```
+
+Click **Apply** to see the new branch. Switch to source mode to find the same two edges in the Markdown. If you opened the example from a clone of this repository, save the file and run `git diff` to review the change.
+
+**Share the document for review or further editing.** Scroll to **Measure the hit rate** and double-click the formula to edit its LaTeX. Export a PDF for reviewers. To let a teammate change the equation in Word, click the arrow beside **Export DOCX** and choose **Editable Word equations**. If their reader has trouble displaying equations, export again with **High-resolution images (default)**.
+
+### Everyday editing
+
+- **Work with existing files.** Add local folders as workspaces and open `.md` and `.mdx` files in tabs. Removing a workspace leaves its files on disk. Use source mode for custom JSX in MDX. The visual editor does not run React components.
+- **Search across files.** Press `Ctrl+F`, choose names or contents, narrow the scope with `*.md, *.mdx` and press Enter.
+- **Resize an image.** Select it and drag a corner. The editor records the width in an `<img width="…">` tag and leaves the original image untouched. If an image fails to load during export, follow the prompt to its source line to fix the path.
+- **Customize the editor.** Press `Ctrl+,` to change the theme or switch between Simplified Chinese, Traditional Chinese, English, Japanese and Korean. Press `F1` for the offline manual or replay the seven-step tour in Settings. On macOS, use `⌘` in place of `Ctrl`.
+
+## Run from source
+
+Use **Node.js 22** (22.12 or later in the 22.x series) and npm. CI runs on 22.22.1. The initial install downloads Electron.
+
+```sh
+git clone https://github.com/openmty/lulu-markdown.git
+cd lulu-markdown
+npm ci
+npm run dev
+```
+
+`npm run dev` bundles the editor and renderer with esbuild, then launches Electron. Run it again after making frontend changes. Use `npm start` to launch the previous build.
+
+### Where to start in the code
+
+Electron handles local files and React drives the UI. The visual editor renders Markdown with [markdown-it](src/renderer/html-to-markdown.js). Source mode uses CodeMirror 6.
+
+| Area | Entry points |
+| --- | --- |
+| Workspaces, tabs and settings | [React UI](src/renderer/app.js) · [Themes](src/renderer/preferences.js) · [Translations](src/shared/messages.js) |
+| Editing and mode switching | [CodeMirror](src/editor/markdown-code-editor.js) · [Visual editing](src/renderer/preview-editor.js) · [Selection mapping](src/renderer/selection.js) |
+| Diagrams, code and equations | [Visimer dialog](src/renderer/diagram-dialog.js) · [Mermaid colors](src/shared/mermaid.js) · [Syntax highlighting](src/editor/code-languages.js) · [KaTeX](src/shared/formulas.js) |
+| File access and export | [Electron bridge](src/preload/preload.cjs) · [Export flow](src/main/export.js) · [DOCX layout](src/main/word-export.js) · [Word equations](src/main/word-formulas.js) |
+
+<details>
+<summary><strong>Build and run regression tests</strong></summary>
+
+```sh
+npm run build:app             # Bundle renderer and editor assets
+npm run smoke                 # App startup
+npm run test:toolbar          # Both modes, tables, images and equations
+npm run test:export           # Mermaid, PDF, DOCX and image resources
+npm run test:preferences      # Languages, themes, tour and saved preferences
+node node_modules/electron/cli.js scripts/test-workspace.mjs
+```
+
+The tests use Electron windows. Run `npm run build:app` before running the workspace test on its own.
+
+</details>
+
+<details>
+<summary><strong>Package locally or release with GitHub Actions</strong></summary>
+
+Run the corresponding command on the target operating system. Packages go into `release/`.
+
+```sh
+npm run dist:win              # Windows x64
+npm run dist:win -- --arm64   # Windows ARM64
+npm run dist:mac              # Separate builds for both Mac architectures
+npm run dist:mac -- --x64     # Intel Mac only
+npm run dist:mac -- --arm64   # Apple Silicon Mac only
+```
+
+Maintainers can run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually on `main` to build all four targets in parallel. By default the workflow produces test artifacts. An optional release draft requires manual publication. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+
+</details>
+
+## Contributing
+
+Please [open an issue](https://github.com/openmty/lulu-markdown/issues) with your operating system, processor architecture and Lulu MD version. For rendering or export bugs, include a minimal Markdown sample, the expected result and what you saw. For DOCX issues, include your document reader and its version.
+
+[Product requirements](RPD.md) · [Developer guide](PRD-Dev.md) · [Engineering tasks](dev-tasks.md) · [Apache License 2.0](LICENSE)

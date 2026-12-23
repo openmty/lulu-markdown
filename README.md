@@ -1,39 +1,149 @@
-# Lulu MD
+<h1 align="center">
+  <img src="icons/icon.png" width="40" height="40" align="absmiddle" alt=""> Lulu MD
+</h1>
 
-Desktop Markdown / MDX editor built on Electron + React + the TinaCMS Markdown editor component.
+<p align="center">
+  <strong>面向技术写作的本地 Markdown 编辑器</strong><br>
+  双击编辑 Mermaid 图表，改动写回 Markdown。导出 PDF 供评审，或导出带可编辑公式的 Word 文档。
+</p>
 
-## Development
+<p align="center">
+  <a href="https://github.com/openmty/lulu-markdown/releases/latest"><strong>下载 Windows / macOS 版</strong></a> ·
+  <a href="#动手试试">体验示例</a> ·
+  <a href="#从源码运行">从源码运行</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-```sh
-# Uses Node 22.22.1 and Electron 45.1.0 (see electron-offline/)
-npm install
-npm run build      # bundles renderer + editor to build-output/
-npm start          # launches the app
-npm run smoke      # headless smoke test
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/zh-CN/editor-nord.png">
+  <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 正在编辑短链接服务设计文档，左侧是两个工作区，右侧是 Mermaid 流程图和带行号的 TypeScript 代码">
+</picture>
+
+## 一篇技术文档，四种操作
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>双击流程图，改完直接写回</strong></p>
+      <p>在画布上改节点和连线，或在右侧编辑 Mermaid 源码。点「应用修改」同步更新 Markdown。</p>
+      <a href=".github/screenshots/zh-CN/mermaid.png"><img src=".github/screenshots/zh-CN/mermaid.png" alt="深色模式下的流程图编辑器，左侧是带 404 分支的流程图，右侧是 Mermaid 源码" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>切换到源码，保留选区</strong></p>
+      <p>选中文字，点右侧的 &lt;&gt; 跳到对应源码。代码块单独显示行号，支持 190 多种语言的语法高亮。</p>
+      <a href=".github/screenshots/zh-CN/source.png"><img src=".github/screenshots/zh-CN/source.png" alt="Dracula 主题下的 Markdown 源码、TypeScript 高亮和行号" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>改表格，选公式格式</strong></p>
+      <p>点单元格增删行列，双击公式修改 LaTeX。导出 DOCX 时可选高清图片或 Word 可编辑公式。</p>
+      <a href=".github/screenshots/zh-CN/tables-export.png"><img src=".github/screenshots/zh-CN/tables-export.png" alt="护眼主题中的行列工具、命中率公式和两种 DOCX 公式选项" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>让图表跟着主题换色</strong></p>
+      <p>支持 9 款主题和 5 种界面语言。Mermaid 图表自动适配主题，导出时使用适合打印的浅色。</p>
+      <a href=".github/screenshots/zh-CN/themes.png"><img src=".github/screenshots/zh-CN/themes.png" alt="设置中的语言、主题色板、使用手册与引导入口" width="100%"></a>
+    </td>
+  </tr>
+</table>
+
+## 下载与安装
+
+[最新发布版](https://github.com/openmty/lulu-markdown/releases/latest) · [v0.1.0 发布说明](https://github.com/openmty/lulu-markdown/releases/tag/v0.1.0) · [SHA-256 校验清单](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/SHA256SUMS.txt)
+
+下表直达 **v0.1.0** 的安装文件。Windows 便携版可直接运行。Mac 用户可在「关于本机」查看芯片类型。
+
+| 运行平台 | 安装包 | 其他格式 |
+| --- | --- | --- |
+| Windows x64 (Intel / AMD) | [EXE 安装版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-installer.exe) | [EXE 便携版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-portable.exe) |
+| Windows ARM64 | [EXE 安装版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-installer.exe) | [EXE 便携版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-portable.exe) |
+| macOS Apple Silicon (arm64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.zip) |
+| macOS Intel (x64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.zip) |
+
+> Windows 版尚未做证书签名。macOS 版使用临时签名，尚未通过 Apple 公证。系统可能提示来源或阻止启动。
+
+## 动手试试
+
+打开[短链接缓存策略示例](.github/examples/short-links.md)，点击 **Download raw file** 保存到本地。启动 Lulu MD，点左上角的 **＋** 添加文件所在的文件夹，再从侧栏打开 `short-links.md`。
+
+**给流程图补上 404 分支。** 双击图表，在右侧源码里把 `flowchart LR` 改成 `flowchart TD`，再把 `D --> E(回填缓存)` 换成下面两行。
+
+```text
+D -->|找到| E(回填缓存)
+D -->|未找到| F(返回 404)
 ```
 
-## Preferences and help
+点「应用修改」，图中就会出现新的出口。切换到源码模式，能看到刚才的两条连线。如果打开的是本仓库中的示例，保存后还可以用 `git diff` 查看改动。
 
-Open the gear beside Search or press `Ctrl+,` (`⌘,` on macOS). The default interface is Simplified Chinese with the Light theme. Language and theme changes apply immediately and are saved in the local application profile.
+**把同一篇文档交给不同读者。** 滚动到「如何衡量缓存效果」，双击命中率公式试改 LaTeX。发给评审人可以导出 PDF，需要继续推导时可点「导出 DOCX」旁的箭头，选择「Word 可编辑公式」。如果对方的阅读器无法显示公式，使用默认的高清图片模式。
 
-The first launch opens a seven-step tour. Replay it from Settings, or press `F1` to read the offline guide. The guide and tour follow the selected language.
+### 日常写作
 
-Run `npm run test:preferences` to check the languages, themes, tour, editor state and preference persistence in an isolated profile.
+- **打开已有项目**。把本地文件夹添加为工作区，即可用多个标签页编辑 `.md` 和 `.mdx`。移除工作区会保留磁盘文件。含自定义 JSX 的 MDX 建议使用源码模式，可视化编辑器不会运行 React 组件。
+- **跨文件查找**。按 `Ctrl+F`，选择文件名或文件内容，输入 `*.md, *.mdx` 筛选文件，再按 Enter 搜索。
+- **调整图片**。选中图片后拖动四角，编辑器用 `<img width="…">` 记录宽度，原图保持不变。导出时如果图片无法加载，可根据提示定位到源码行并修正路径。
+- **切换语言和主题**。首次启动使用简体中文和浅色主题。按 `Ctrl+,` 打开设置，支持简体中文、繁体中文、英语、日语和韩语。按 `F1` 查看离线手册，也可在设置里重新播放七步引导。macOS 上将 `Ctrl` 换成 `⌘`。
 
-## Packaging
+## 从源码运行
 
-For all four desktop targets, run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) on `main`. It builds Windows x64/ARM64 and macOS Intel/Apple Silicon in parallel. Release drafts are optional and require manual publication. [GitHub Actions 打包与发布指南](.github/RELEASE.zh-CN.md)
+使用 **Node.js 22**（至少 22.12，构建工作流使用 22.22.1）和 npm。首次安装需要下载 Electron。
+
+```sh
+git clone https://github.com/openmty/lulu-markdown.git
+cd lulu-markdown
+npm ci
+npm run dev
+```
+
+`npm run dev` 会先用 esbuild 打包编辑器与界面，再启动 Electron。修改前端代码后重新运行这条命令。只想打开上次构建的应用，可用 `npm start`。
+
+### 从哪里开始读代码
+
+Lulu MD 使用 Electron 访问本地文件，React 构建界面。正文模式用 [markdown-it](src/renderer/html-to-markdown.js) 渲染 Markdown，源码模式使用 CodeMirror 6。
+
+| 想改什么 | 入口 |
+| --- | --- |
+| 工作区、标签页和设置 | [React 主界面](src/renderer/app.js) · [主题](src/renderer/preferences.js) · [翻译](src/shared/messages.js) |
+| 编辑命令和模式切换 | [CodeMirror 源码编辑器](src/editor/markdown-code-editor.js) · [可视化编辑](src/renderer/preview-editor.js) · [选区同步](src/renderer/selection.js) |
+| 图表、代码和数学公式 | [Visimer 编辑窗口](src/renderer/diagram-dialog.js) · [Mermaid 配色](src/shared/mermaid.js) · [代码高亮](src/editor/code-languages.js) · [KaTeX](src/shared/formulas.js) |
+| 文件访问与文档导出 | [Electron 进程通信](src/preload/preload.cjs) · [导出入口](src/main/export.js) · [DOCX 排版](src/main/word-export.js) · [Word 公式](src/main/word-formulas.js) |
+
+<details>
+<summary><strong>构建与回归测试</strong></summary>
+
+```sh
+npm run build:app             # 生成桌面应用所需的界面和编辑器资源
+npm run smoke                 # 检查应用能否启动
+npm run test:toolbar          # 两种编辑模式、表格、图片和公式
+npm run test:export           # Mermaid、PDF、DOCX 和图片资源
+npm run test:preferences      # 语言、主题、使用引导和偏好保存
+node node_modules/electron/cli.js scripts/test-workspace.mjs
+```
+
+测试使用 Electron 窗口。单独运行工作区测试前，请先执行 `npm run build:app`。
+
+</details>
+
+<details>
+<summary><strong>本地打包与 GitHub Actions 发布</strong></summary>
+
+在对应系统上运行，产物写入 `release/`。
 
 ```sh
 npm run dist:win              # Windows x64
 npm run dist:win -- --arm64   # Windows ARM64
-npm run dist:mac              # macOS x64 + arm64, on macOS
-npm run dist:mac -- --x64     # Intel only
-npm run dist:mac -- --arm64   # Apple Silicon only
+npm run dist:mac              # macOS 双架构，分别输出
+npm run dist:mac -- --x64     # 仅 Intel Mac
+npm run dist:mac -- --arm64   # 仅 Apple Silicon Mac
 ```
 
-## Documents
+维护者可以从 `main` 手动运行 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml)，并行构建四个平台。默认只生成测试包，勾选创建草稿后还需手动发布。详见[发布指南](.github/RELEASE.zh-CN.md)。
 
-- `RPD.md` — full product requirement document
-- `PRD-Dev.md` — developer-facing PRD
-- `dev-tasks.md` — task breakdown for engineering
+</details>
+
+## 参与项目
+
+欢迎在 [Issues](https://github.com/openmty/lulu-markdown/issues) 提交问题。遇到渲染或导出差异时，请附上系统与架构、Lulu MD 版本、能复现问题的最短 Markdown 片段，以及预期和实际效果。涉及 DOCX 时，请一并注明阅读器及版本。
+
+[产品需求](RPD.md) · [开发说明](PRD-Dev.md) · [任务清单](dev-tasks.md) · [Apache License 2.0](LICENSE)

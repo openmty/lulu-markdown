@@ -1,0 +1,614 @@
+/**
+
+
+
+*/
+
+import type { RichTextField } from '@tinacms/schema-tools';
+import type * as Md from 'mdast.js';
+import type { ContainerDirective } from 'mdast-util-directive.js';
+import type { MdxJsxFlowElement, MdxJsxTextElement } from 'mdast-util-mdx-jsx.js';
+import { sanitizeUrl } from './sanitize-url.js';
+import { parseMarkMdxText } from './mark';
+import { directiveElement, mdxJsxElement as mdxJsxElementDefault } from './mdx';
+import type * as Plate from './plate';
+
+export type { Position, PositionItem } from './plate';
+
+declare module 'mdast' {
+  interface StaticPhrasingContentMap {
+    mdxJsxTextElement: MdxJsxTextElement;
+  }
+  interface PhrasingContentMap {
+    mdxJsxTextElement: MdxJsxTextElement;
+  }
+
+  interface BlockContentMap {
+    mdxJsxFlowElement: MdxJsxFlowElement;
+  }
+  interface ContentMap {
+    mdxJsxFlowElement: MdxJsxFlowElement;
+  }
+}
+
+export const remarkToSlate = (
+  root: Md.Root | MdxJsxFlowElement | MdxJsxTextElement | ContainerDirective,
+  field: RichTextField,
+  imageCallback: (url: string) => string,
+  raw?: string,
+  skipMDXProcess?: boolean
+): Plate.RootElement => {
+  const mdxJsxElement = skipMDXProcess
+    ? (node: any) => node
+    : mdxJsxElementDefault;
+
+  const content = (content: Md.Content): Plate.BlockElement => {
+    switch (content.type) {
+      case 'table': {
+        return {
+          type: 'table',
+          children: content.children.map((tableRow) => {
+            return {
+              type: 'tr',
+              children: tableRow.children.map((tableCell) => {
+                return {
+                  type: 'td',
+                  children: [
+                    {
+                      type: 'p',
+                      children: tableCell.children
+                        .map((child) => phrasingContent(child))
+                        .flat(),
+                    },
+                  ],
+                };
+              }),
+            };
+          }),
+          props: {
+            align: content.align?.some((item) => !!item) ? content.align : [],
+          },
+        };
+      }
+      case 'blockquote':
+        const children: Plate.InlineElement[] = [];
+        content.children.map((child) => {
+          const inlineElements = unwrapBlockContent(child);
+          inlineElements.forEach((child) => {
+            children.push(child);
+          });
+        });
+        return {
+          type: 'blockquote',
+          children,
+        };
+      case 'heading':
+        return heading(content);
+      case 'code':
+        return parseCode(content);
+      case 'paragraph':
+        return paragraph(content);
+      case 'mdxJsxFlowElement':
+        return mdxJsxElement(content, field, imageCallback);
+      case 'thematicBreak':
+        return {
+          type: 'hr',
+          children: [{ type: 'text', text: '' }],
+        };
+      case 'listItem':
+        return {
+          type: 'li',
+          children: [
+            {
+              type: 'lic',
+              children: content.children
+                .map((child) => unwrapBlockContent(child))
+                .flat(),
+            },
+          ],
+        };
+      case 'list':
+        return list(content);
+      case 'html':
+        return html(content);
+      // @ts-ignore
+      case 'mdxFlowExpression':
+      // @ts-ignore
+      case 'mdxjsEsm':
+        // @ts-ignore
+        throw new RichTextParseError(
+          // @ts-ignore
+          `Unexpected expression ${content.value}.`,
+          // @ts-ignore
+          content.position
+        );
+      case 'leafDirective': {
+        return directiveElement(content, field, imageCallback, raw);
+      }
+      case 'containerDirective': {
+        return directiveElement(content, field, imageCallback, raw);
+      }
+      default:
+        throw new RichTextParseError(
+          `Content: ${content.type} is not yet supported`,
+          // @ts-ignore
+          content.position
+        );
+    }
+  };
+
+  // Treating HTML as paragraphs so they remain editable
+  // This is only really used for non-MDX contexts
+  const html = (content: Md.HTML): Plate.HTMLElement => {
+    return {
+      type: 'html',
+      value: content.value,
+      children: [{ type: 'text', text: '' }],
+    };
+  };
+
+  // Treating HTML as text nodes so they remain editable
+  // This is only really used for non-MDX contexts
+  const html_inline = (content: Md.HTML): Plate.HTMLInlineElement => {
+    return {
+      type: 'html_inline',
+      value: content.value,
+      children: [{ type: 'text', text: '' }],
+    };
+  };
+
+  const list = (content: Md.List): Plate.List => {
+    return {
+      type: content.ordered ? 'ol' : 'ul',
+      children: content.children.map((child) => listItem(child)),
+    };
+  };
+
+  const listItem = (content: Md.ListItem): Plate.ListItemElement => {
+    /**
+     * lic (list item content) maps 1-1 with a paragraph element
+     * but in plate we don't support other block-level elements from being list items
+     * In remark, a list item contains "FlowContent" https://github.com/syntax-tree/mdast#flowcontent
+     * Blockquote | Code | Heading | HTML | List | ThematicBreak | Content
+     *
+     * But we only support paragraph-like blocks ("LIC"), other and text nodes
+     *
+     * Another thing is that in remark nested lists are wrapped in their ul/li `List` parent
+     * but in Plate we don't have that, so we can't have a ol inside a ul in plate
+     */
+
+    return {
+      type: 'li',
+      ...(typeof content.checked === 'boolean'
+        ? { checked: content.checked }
+        : {}),
+      // @ts-ignore
+      children: content.children.map((child) => {
+        switch (child.type) {
+          case 'list':
+            return list(child);
+          case 'heading':
+          case 'paragraph':
+            return {
+              type: 'lic',
+              children: child.children
+                .map((child) => phrasingContent(child))
+                .flat(),
+            };
+          case 'blockquote': {
+            return {
+              ...blockquote(child),
+              type: 'lic',
+            };
+          }
+          case 'mdxJsxFlowElement':
+            return {
+              type: 'lic',
+              children: [
+                // @ts-ignore casting a flow element to a paragraph
+                mdxJsxElement(
+                  { ...child, type: 'mdxJsxTextElement' as const },
+                  field,
+                  imageCallback
+                ),
+              ],
+            };
+          case 'html':
+            return {
+              type: 'lic',
+              children: html_inline(child),
+            };
+
+          /**
+           * This wouldn't be supported right now, but since formatting
+           * under a list item can get scooped up incorrectly, we support it
+           *
+           * ```
+           * - my list item
+           *
+           *   {{% my-shortcode %}}
+           */
+          case 'leafDirective': {
+            return {
+              type: 'lic',
+              children: [directiveElement(child, field, imageCallback)],
+            };
+          }
+          case 'code':
+          case 'thematicBreak':
+          case 'table':
+            throw new RichTextParseError(
+              `${child.type} inside list item is not supported`,
+              child.position
+            );
+          default:
+            let position: Plate.Position | undefined;
+            if (child.type !== 'containerDirective') {
+              position = child.position;
+            }
+            throw new RichTextParseError(
+              `Unknown list item of type ${child.type}`,
+              position
+            );
+        }
+      }),
+    };
+  };
+
+  const unwrapBlockContent = (
+    content: Md.BlockContent | Md.DefinitionContent
+  ): Plate.InlineElement[] => {
+    const flattenPhrasingContent = (
+      children: Md.PhrasingContent[]
+    ): Plate.LicElement[] => {
+      const children2 = children.map((child) => phrasingContent(child));
+      return (Array.isArray(children2) ? children2 : [children2]).flat();
+    };
+    switch (content.type) {
+      case 'heading':
+      case 'paragraph':
+        return flattenPhrasingContent(content.children);
+      /**
+       * Eg.
+       *
+       * >>> my content
+       */
+      case 'html':
+        return [html_inline(content)];
+      case 'blockquote':
+      // TODO
+      default:
+        throw new RichTextParseError(
+          // @ts-ignore
+          `UnwrapBlock: Unknown block content of type ${content.type}`,
+          // @ts-ignore
+          content.position
+        );
+    }
+  };
+
+  const parseCode = (content: Md.Code): Plate.CodeBlockElement => {
+    return code(content);
+  };
+
+  function makeCodeLine(text: string): Plate.CodeLineElement {
+    return {
+      type: 'code_line',
+      children: [{ text }],
+    };
+  }
+  const code = (content: Md.Code): Plate.CodeBlockElement => {
+    const extra: Record<string, string> = {};
+    if (content.lang) extra['lang'] = content.lang;
+    if (content.meta) extra['meta'] = content.meta;
+
+    const value = content.value ?? '';
+    const children =
+      value.length > 0
+        ? value.split('\n').map(makeCodeLine)
+        : [makeCodeLine('')];
+
+    return {
+      type: 'code_block',
+      ...extra,
+      value,
+      children,
+    };
+  };
+
+  const link = (content: Md.Link): Plate.LinkElement => {
+    return {
+      type: 'a',
+      url: sanitizeUrl(content.url),
+      title: content.title,
+      children: content.children
+        .map((child) => staticPhrasingContent(child))
+        .flat(),
+    };
+  };
+  const heading = (content: Md.Heading): Plate.HeadingElement => {
+    return {
+      type: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'][
+        content.depth - 1
+      ] as Plate.HeadingElement['type'],
+      children: content.children.map(phrasingContent).flat(),
+    };
+  };
+  const staticPhrasingContent = (
+    content: Md.StaticPhrasingContent
+  ): Plate.InlineElement | Plate.InlineElement[] => {
+    switch (content.type) {
+      case 'mdxJsxTextElement':
+        return (
+          parseMarkMdxText<Md.StaticPhrasingContent>(
+            content as MdxJsxTextElement & {
+              children?: Md.StaticPhrasingContent[];
+            },
+            {},
+            (child) => staticPhrasingContent(child)
+          ) ?? mdxJsxElement(content, field, imageCallback)
+        );
+      case 'text':
+        return text(content);
+      case 'break':
+        return breakContent();
+      case 'inlineCode':
+      case 'emphasis':
+      case 'image':
+      case 'strong':
+      case 'delete':
+        return phrashingMark(content);
+      case 'html':
+        return html_inline(content);
+      default:
+        throw new Error(
+          `StaticPhrasingContent: ${content.type} is not yet supported`
+        );
+    }
+  };
+  const phrasingContent = (
+    content: Md.PhrasingContent
+  ): Plate.InlineElement | Plate.InlineElement[] => {
+    switch (content.type) {
+      case 'text':
+        return text(content);
+      case 'delete':
+        return phrashingMark(content);
+      case 'link':
+        return link(content);
+      case 'image':
+        return image(content);
+      case 'mdxJsxTextElement': {
+        // Convert <mark>text</mark> (parsed as MDX JSX in .mdx files) back to
+        // a highlight text node, without routing through mdxJsxElement().
+        const markNodes = parseMarkMdxText(content, {}, (child) =>
+          phrasingContent(child)
+        );
+        if (markNodes) {
+          return markNodes;
+        }
+        return mdxJsxElement(content, field, imageCallback);
+      }
+      case 'emphasis':
+        return phrashingMark(content);
+      case 'strong':
+        return phrashingMark(content);
+      case 'break':
+        return breakContent();
+      case 'inlineCode':
+        return phrashingMark(content);
+      case 'html':
+        return html_inline(content);
+      // @ts-ignore
+      case 'mdxTextExpression':
+        throw new RichTextParseError(
+          // @ts-ignore
+          `Unexpected expression ${content.value}.`,
+          // @ts-ignore
+          content.position
+        );
+      default:
+        throw new Error(
+          `PhrasingContent: ${content.type} is not yet supported`
+        );
+    }
+  };
+  const breakContent = (): Plate.BreakElement => {
+    return {
+      type: 'break',
+      children: [
+        {
+          type: 'text',
+          text: '',
+        },
+      ],
+    };
+  };
+
+  const phrashingMark = (
+    node: Md.PhrasingContent,
+    marks: ('strikethrough' | 'bold' | 'italic' | 'code' | 'highlight')[] = []
+  ): Plate.InlineElement[] => {
+    const accum: Plate.InlineElement[] = [];
+    switch (node.type) {
+      // @ts-ignore
+      case 'emphasis': {
+        const children = node.children
+          .map((child) => phrashingMark(child, [...marks, 'italic']))
+          .flat();
+        children.forEach((child) => {
+          accum.push(child);
+        });
+        break;
+      }
+      case 'inlineCode': {
+        const markProps: { [key: string]: boolean } = {};
+        marks.forEach((mark) => (markProps[mark] = true));
+        accum.push({
+          type: 'text',
+          text: node.value,
+          code: true,
+          ...markProps,
+        });
+        break;
+      }
+      case 'delete': {
+        const children = node.children
+          .map((child) => phrashingMark(child, [...marks, 'strikethrough']))
+          .flat();
+        children.forEach((child) => {
+          accum.push(child);
+        });
+        break;
+      }
+
+      case 'strong': {
+        const children = node.children
+          .map((child) => phrashingMark(child, [...marks, 'bold']))
+          .flat();
+        children.forEach((child) => {
+          accum.push(child);
+        });
+        break;
+      }
+      case 'image': {
+        accum.push(image(node));
+        break;
+      }
+      case 'link': {
+        const children = node.children
+          .map((child) => phrashingMark(child, marks))
+          .flat();
+        accum.push({
+          type: 'a',
+          url: sanitizeUrl(node.url),
+          title: node.title,
+          children,
+        });
+        break;
+      }
+      case 'text':
+        const markProps: { [key: string]: boolean } = {};
+        marks.forEach((mark) => (markProps[mark] = true));
+        accum.push({ type: 'text', text: node.value, ...markProps });
+        break;
+      case 'mdxJsxTextElement': {
+        const jsxMark = parseMarkMdxText(
+          node,
+          Object.fromEntries(marks.map((mark) => [mark, true])),
+          (child) => phrasingContent(child)
+        );
+        if (jsxMark) {
+          accum.push(...jsxMark);
+          break;
+        }
+        accum.push(mdxJsxElement(node, field, imageCallback));
+        break;
+      }
+      case 'html': {
+        accum.push(html_inline(node));
+        break;
+      }
+      /**
+       * Eg. this is a line break
+       *                 vv
+       * _Some italicized
+       * text on 2 lines_
+       */
+      case 'break':
+        accum.push(breakContent());
+        break;
+      default:
+        // throw new Error(`Unexpected inline element of type ${node.type}`)
+        throw new RichTextParseError(
+          `Unexpected inline element of type ${node.type}`,
+          // @ts-ignore
+          node?.position
+        );
+    }
+    return accum;
+  };
+
+  const image = (content: Md.Image): Plate.ImageElement => {
+    return {
+      type: 'img',
+      url: imageCallback(sanitizeUrl(content.url)),
+      alt: content.alt || undefined, // alt cannot be `null`
+      caption: content.title,
+      children: [{ type: 'text', text: '' }],
+    };
+  };
+  const text = (content: Md.Text): Plate.TextElement => {
+    return {
+      type: 'text',
+      text: content.value,
+    };
+  };
+  const blockquote = (content: Md.Blockquote): Plate.BlockquoteElement => {
+    const children: Plate.InlineElement[] = [];
+    content.children.map((child) => {
+      const inlineElements = unwrapBlockContent(child);
+      inlineElements.forEach((child) => {
+        children.push(child);
+      });
+    });
+    return {
+      type: 'blockquote',
+      children,
+    };
+  };
+  const paragraph = (
+    content: Md.Paragraph
+  ): Plate.ParagraphElement | Plate.HTMLElement => {
+    const children = content.children.map(phrasingContent).flat();
+    // MDX treats <div>Hello</div> is inline even if it's isolated on one line
+    // If that's the case, swap it out with html
+    // TODO: probably need to do the same with JSX
+    if (children.length === 1) {
+      if (children[0]) {
+        if (children[0].type === 'html_inline') {
+          return {
+            ...children[0],
+            type: 'html',
+          };
+        }
+      }
+    }
+    return {
+      type: 'p',
+      children,
+    };
+  };
+
+  return {
+    type: 'root',
+    children: root.children.map((child) => {
+      // @ts-ignore child from MDX elements aren't shared with MDAST types
+      return content(child);
+    }),
+  };
+};
+
+export class RichTextParseError extends Error {
+  public position?: Plate.Position;
+  constructor(message: string, position?: Plate.Position) {
+    // Pass remaining arguments (including vendor specific ones) to parent constructor
+    super(message);
+
+    // Maintains proper stack trace for where our error was thrown (only available on V8)
+    if (Error.captureStackTrace) {
+      Error.captureStackTrace(this, RichTextParseError);
+    }
+
+    this.name = 'RichTextParseError';
+    // Custom debugging information
+    this.position = position;
+  }
+}
+
+// Prevent javascript scheme (eg. `javascript:alert(document.domain)`)
+// Lives in its own dependency-free file (`../sanitize-url`) so it can be
+// exported as a light `@tinacms/mdx/sanitize-url` entry point without
+// pulling in the remark/mdast/micromark toolchain. Re-exported here for
+// backwards compatibility with existing imports from this module.
+export { sanitizeUrl };

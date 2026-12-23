@@ -1,0 +1,73 @@
+appId: com.lulu.md
+productName: Lulu MD
+copyright: Copyright © 2026 lulu
+
+directories:
+  output: release
+  buildResources: build
+
+npmRebuild: false
+publish: null
+
+files:
+  - '**/*'
+  - '!release/**'
+  - '!build-output/**'
+  - '!icons/**'
+  - '!*.log'
+  - '!.git/**'
+
+extraResources:
+  - from: build-output/renderer
+    to: app
+  - from: build-output/editor
+    to: editor
+  - from: build/mermaid
+    to: mermaid
+
+win:
+  icon: icons/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-win-x64-${platform}.${ext}
+  forceCodeSigning: false
+
+nsis:
+  installerIcon: icons/icon.ico
+  uninstallerIcon: icons/icon.ico
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Lulu MD
+  # Explorer can retain the old NSIS icon for the previous -setup.exe name.
+  artifactName: ${productName}-${version}-win-x64-installer.${ext}
+
+portable:
+  artifactName: ${productName}-${version}-win-x64-portable.${ext}
+
+mac:
+  icon: icons/icon.icns
+  category: public.app-category.productivity
+  identity: '-'
+  gatekeeperAssess: false
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+
+dmg:
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}

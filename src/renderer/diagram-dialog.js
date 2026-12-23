@@ -1,0 +1,76 @@
+import { t } from '../shared/i18n.js';
+import React, { useRef, useState, useLayoutEffect } from 'react';
+import { MermaidWysiwyg } from '@visimer/react';
+import { mermaidOptions, styleFlowchart } from '../shared/mermaid.js';
+import { currentTheme } from './preferences.js';
+
+export function DiagramDialog({node, onClose}) {
+  const dialog = useRef(null);
+  const editor = useRef(null);
+  const theme = currentTheme();
+  const [config] = useState(() => mermaidOptions(theme));
+  const [code, setCode] = useState(() => decodeURIComponent(node.dataset.src));
+  const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [tool, setTool] = useState('select');
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    // Visimer replaces the SVG on each edit. Reapply the endpoint colors
+    // without changing its source, event handlers or zoom transform.
+    const canvas = el.querySelector('main');
+    const decorate = () => {
+      const svg = canvas.querySelector('.mw-svg-host svg');
+      if (svg) styleFlowchart(svg);
+    };
+    const observer = new MutationObserver(decorate);
+    observer.observe(canvas, {childList:true, subtree:true});
+    decorate();
+    return () => {
+      observer.disconnect();
+      el.close();
+      window.mermaid.initialize(mermaidOptions(currentTheme()));
+    };
+  }, []);
+  function update(value) {
+    setCode(value);
+    setError('');
+  }
+  async function apply() {
+    setChecking(true);
+    try {
+      if (/^ {0,3}(?:`{3,}|~{3,})/m.test(code)) throw Error(t('仅填写图表内容，无需代码围栏。'));
+      if (!await window.mermaid.parse(code)) throw Error(t('请检查图表语法。'));
+      if (dialog.current?.open) onClose(code);
+    } catch (e) {
+      setError(t('图表未更新。') + e.message.split('\n').slice(0,2).join(' '));
+    } finally { setChecking(false); }
+  }
+  return <dialog ref={dialog} className="diagram-editor" aria-label={t('编辑 Mermaid 图表')}
+    onCancel={e => {e.preventDefault(); onClose();}}>
+    <header>
+      <strong>{t('编辑 Mermaid 图表')}</strong>
+      <button className="btn" aria-pressed={tool === 'select'} onClick={() => setTool('select')}>{t('选择')}</button>
+      <button className="btn" aria-pressed={tool === 'connect'} onClick={() => setTool('connect')}>{t('连线')}</button>
+      <button className="btn" onClick={() => editor.current?.undo()}>{t('撤销')}</button>
+      <button className="btn" onClick={() => editor.current?.redo()}>{t('重做')}</button>
+    </header>
+    <main>
+      <MermaidWysiwyg code={code} mermaid={window.mermaid} mermaidConfig={config}
+        onCodeChange={update} panZoom tool={tool} accentColor={theme.colors['--accent']}
+        onReady={(instance, view) => {
+          editor.current = instance;
+          view.on('toolChange', setTool);
+        }} />
+      <label>{t('Mermaid 源码')}
+        <textarea spellCheck={false} value={code} onChange={e => update(e.target.value)} />
+      </label>
+    </main>
+    <footer>
+      {error ? <span role="alert" title={error}>{error}</span> :
+        <span>{t('双击节点改名。也可以直接修改右侧源码。')}</span>}
+      <button className="btn" onClick={() => onClose()}>{t('取消')}</button>
+      <button className="btn primary" disabled={checking || !code.trim()} onClick={apply}>{t('应用修改')}</button>
+    </footer>
+  </dialog>;
+}

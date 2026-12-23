@@ -1,0 +1,103 @@
+import { t } from '../shared/i18n.js';
+import electronModule from 'electron';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+
+const electron = electronModule?.default || electronModule || null;
+const { app, dialog, ipcMain } = electron || { app: null, dialog: null, ipcMain: null };
+
+export async function registerWorkspaceHandlers({ getWindow }) {
+  if (!ipcMain) {
+    // No Electron available: skip registration entirely.
+    return;
+  }
+
+  const statePath = path.join(app.getPath('userData'), 'workspaces.json');
+  async function readEntries() {
+    const raw = await fsp.readFile(statePath, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return '[]';
+      throw error;
+    });
+    const entries = JSON.parse(raw);
+    if (!Array.isArray(entries)) throw Error(t('工作区列表格式不正确'));
+    return entries;
+  }
+
+  // Serialize changes so two quick menu actions cannot discard each other.
+  let writing = Promise.resolve();
+  function updateEntries(change) {
+    writing = writing.then(async () => {
+      const entries = await readEntries();
+      const result = change(entries);
+      if (!result.ok || result.duplicate) return result;
+      await fsp.mkdir(path.dirname(statePath), { recursive: true });
+      await fsp.writeFile(statePath + '.tmp', JSON.stringify(entries, null, 2), 'utf8');
+      await fsp.rename(statePath + '.tmp', statePath);
+      return result;
+    }).catch(error => ({ ok:false, error:error.message }));
+    return writing;
+  }
+
+  ipcMain.handle('lulu:workspace-add', async (_event, knownRoots) => {
+    const known = Array.isArray(knownRoots) ? knownRoots : [];
+    const result = await dialog.showOpenDialog(getWindow() || undefined, {
+      title: t('选择工作区目录'),
+      buttonLabel: t('使用此目录'),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { ok: false, canceled: true };
+    }
+    const chosen = result.filePaths[0];
+    if (known.some((p) => String(p).toLowerCase() === chosen.toLowerCase())) {
+      return { ok: true, name: path.basename(chosen), rootPath: chosen, duplicate: true };
+    }
+    return mountWorkspace(chosen);
+  });
+
+  ipcMain.handle('lulu:workspace-list', () => readEntries());
+
+  ipcMain.handle('lulu:workspace-rename', (_event, rootPath, value) => updateEntries(entries => {
+    const name = typeof value === 'string' ? value.trim() : '';
+    if (!name) return { ok:false, error:t('请输入工作区名称') };
+    const entry = entries.find(ws => ws.rootPath === rootPath);
+    if (!entry) return { ok:false, error:t('工作区不存在，请重新添加') };
+    // A workspace name is an alias. The directory and open files stay in place.
+    entry.name = name;
+    return { ok:true, name };
+  }));
+
+  ipcMain.handle('lulu:workspace-remove', (_event, rootPath) => updateEntries(entries => {
+    const index = entries.findIndex(ws => ws.rootPath === rootPath);
+    if (index !== -1) entries.splice(index, 1);
+    return { ok:true };
+  }));
+
+  async function mountWorkspace(dir) {
+    try {
+      const stat = await fsp.stat(dir);
+      if (!stat.isDirectory()) {
+        return { ok: false, error: t('所选路径不是文件夹') };
+      }
+      const entries = await fsp.readdir(dir, { withFileTypes: true });
+      const result = await updateEntries(list => {
+        const existing = list.find(ws => path.relative(ws.rootPath, dir) === '');
+        if (existing) return { ok:true, ...existing, duplicate:true };
+        const entry = { name:path.basename(dir) || dir, rootPath:dir };
+        list.push(entry);
+        return { ok:true, ...entry };
+      });
+      if (!result.ok || result.duplicate) return result;
+      const win = getWindow();
+      win?.webContents?.send('lulu:workspace-mounted', {
+        name: result.name,
+        rootPath: dir,
+        files: entries.filter((e) => e.isFile()).map((e) => e.name),
+        directories: entries.filter((e) => e.isDirectory()).map((e) => e.name),
+      });
+      return result;
+    } catch (error) {
+      return { ok: false, error: error?.message || String(error) };
+    }
+  }
+}

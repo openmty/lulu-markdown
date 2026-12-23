@@ -1,0 +1,176 @@
+import { t, setLocale, locales } from '../shared/i18n.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { registerExportHandlers } from './export.js';
+import { registerFileTreeHandlers } from './file-tree.js';
+import { registerSearchHandlers } from './search.js';
+import { registerWorkspaceHandlers } from './workspaces.js';
+
+// Electron exposes a CJS module; destructuring the default import is the
+// portable way to reach every API from an ESM main process file.
+const electron = await import('electron').then((m) => m.default || m);
+const { BrowserWindow, Menu, app, nativeTheme, shell } = electron;
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const appRoot = path.resolve(here, '..', '..');
+const isPackaged = app.isPackaged;
+
+const RENDERER_INDEX = isPackaged
+  ? path.join(process.resourcesPath, 'app', 'index.html')
+  : path.join(appRoot, 'build-output', 'renderer', 'index.html');
+
+const ICON_DIR = path.join(path.dirname(RENDERER_INDEX), 'icons');
+const WINDOW_ICON = path.join(ICON_DIR, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+
+const APP_NAME = 'Lulu MD';
+
+let mainWindow = null;
+let dirtyTabCount = 0;
+let closeBlocked = false;
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 900,
+    minWidth: 1000,
+    minHeight: 640,
+    title: APP_NAME,
+    icon: WINDOW_ICON,
+    show: false,
+    backgroundColor: '#f6f7f9',
+    autoHideMenuBar: process.platform !== 'darwin',
+    webPreferences: {
+      preload: path.join(appRoot, 'src', 'preload', 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+
+  // Intercept window close so the renderer can confirm when tabs are dirty.
+  mainWindow.on('close', (event) => {
+    if (dirtyTabCount > 0 && !closeBlocked) {
+      event.preventDefault();
+      closeBlocked = true;
+      mainWindow.webContents.send('lulu:window-closing');
+    }
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  void mainWindow.loadFile(RENDERER_INDEX);
+}
+
+function registerMenuDismissIpc() {
+  // The native title bar lives outside the renderer, so clicks on it never
+  // reach the renderer's document listeners. Two signals are forwarded:
+  //   1. window blur          - user clicked the title bar / another app
+  //   2. 'lulu:menu-dismiss' - an in-renderer Escape / outside click event
+  // Main mirrors any in-renderer dismiss back out, and also reacts to
+  // blur so that clicking the frame itself closes open menus.
+  const sendDismiss = () => {
+    const win = mainWindow;
+    if (win && !win.isDestroyed()) win.webContents.send('lulu:menu-dismiss');
+  };
+  electron.ipcMain.handle('lulu:menu-dismiss', sendDismiss);
+  app.on('browser-window-blur', (event, win) => {
+    if (win === mainWindow) sendDismiss();
+  });
+}
+
+function registerCloseGuardIpc() {
+  const { ipcMain } = electron;
+  ipcMain.handle('lulu:is-close-allowed', () => {
+    closeBlocked = false;
+    dirtyTabCount = 0;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.close();
+    }
+    return true;
+  });
+  ipcMain.on('lulu:set-dirty-tabs', (_event, count) => {
+    dirtyTabCount = typeof count === 'number' ? count : 0;
+  });
+}
+
+function buildMenu() {
+  const action = (label, id, accelerator) => ({
+    label:t(label), accelerator,
+    click:() => mainWindow?.webContents.send('lulu:menu-action', id),
+  });
+  const role = (id, label) => ({role:id, label:t(label)});
+  const separator = {type:'separator'};
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{role:'appMenu'}] : []),
+    {label:t('文件'), submenu:[
+      action('添加工作区','workspace','CmdOrCtrl+Shift+O'), separator,
+      action('保存','save','CmdOrCtrl+S'), action('另存为','save-as','CmdOrCtrl+Shift+S'),
+      separator, action('设置','appearance','CmdOrCtrl+,'), role('quit','退出'),
+    ]},
+    {label:t('编辑'), submenu:[
+      role('undo','撤销'),role('redo','重做'),separator,role('cut','剪切'),role('copy','复制'),
+      role('paste','粘贴'),role('delete','删除'),role('selectAll','全选'),
+    ]},
+    {label:t('视图'), submenu:[
+      role('reload','重新加载'),role('forceReload','强制重新加载'),separator,
+      role('togglefullscreen','切换全屏'),role('toggleDevTools','开发者工具'),
+    ]},
+    {label:t('帮助'), submenu:[
+      action('使用手册','guide','F1'), action('使用引导','tour'), separator, action('关于','about'),
+    ]},
+  ]));
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  void app.whenReady().then(async () => {
+    app.setAppUserModelId('com.lulu.md');
+    app.setName(APP_NAME);
+    if (process.platform === 'darwin' && !isPackaged) {
+      app.dock.setIcon(path.join(ICON_DIR, 'icon@2x.png'));
+    }
+    await registerWorkspaceHandlers({ getWindow: () => mainWindow });
+    registerFileTreeHandlers({ getWindow: () => mainWindow });
+    registerSearchHandlers({ getWindow: () => mainWindow });
+    registerExportHandlers({ getWindow: () => mainWindow });
+    registerCloseGuardIpc();
+    registerMenuDismissIpc();
+    let language = 'zh-CN';
+    electron.ipcMain.on('lulu:appearance', ({sender}, locale, dark) => {
+      if (sender !== mainWindow?.webContents || typeof locale !== 'string' || !Object.hasOwn(locales, locale)) return;
+      nativeTheme.themeSource = dark === true ? 'dark' : 'light';
+      if (language === locale) return;
+      language = locale;
+      setLocale(locale);
+      buildMenu();
+    });
+    buildMenu();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    app.quit();
+  });
+}

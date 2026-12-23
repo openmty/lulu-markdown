@@ -1,0 +1,1249 @@
+import './settings.css';
+import { t } from '../shared/i18n.js';
+import { applyPreferences, loadPreferences, savePreferences } from './preferences.js';
+import { SettingsDialog, Tour } from './settings.js';
+import { useTreeTransfers } from './tree-transfers.js';
+import { TreeNameDialog } from './tree-name-dialog.js';
+import { ImageResizer } from './image-resizer.js';
+import { FormulaDialog } from './formula-editor.js';
+import { DiagramDialog } from './diagram-dialog.js';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { LuluMarkdownEditor } from './LuluMarkdownEditor.js';
+import { FormatToolbar, InsertDialog } from './format-toolbar.js';
+import { createPreviewEditor } from './preview-editor.js';
+import { shortcut } from '../editor/markdown-commands.js';
+import { finishPreview, clearColors } from './preview-render.js';
+import {
+  ChevronDown,
+  ClipboardPaste,
+  Code,
+  Copy,
+  File,
+  FileText,
+  Folder,
+  FolderPlus,
+  Image,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react';
+
+const api = window.lulu;
+const initialPreferences = loadPreferences();
+applyPreferences(initialPreferences);
+
+// Close any open menu when a click lands outside of it.
+// The pointerdown listener on document covers all in-page targets; the
+// IPC listener covers clicks that land on the native title bar (which
+// the renderer never sees) by having main forward them.
+let closeAllMenus = null;
+function closeOpenMenus() {
+  if (closeAllMenus) closeAllMenus();
+  closeAllMenus = null;
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (event) => {
+    if (closeAllMenus && !event.target?.closest?.('.node-menu')) closeOpenMenus();
+  }, true);
+}
+// Also close menus when the native title bar steals focus (main forwards
+// this via IPC) or the renderer loses window focus for any reason.
+// Close open node menus when the tree scrolls so fixed-positioned menus
+// never detach from their anchor row.
+if (typeof document !== 'undefined') {
+  const onTreeScroll = () => closeOpenMenus();
+  document.addEventListener('scroll', onTreeScroll, true);
+}
+if (typeof window !== 'undefined') {
+  if (window.lulu?.onMenuDismiss) {
+    window.lulu.onMenuDismiss(() => closeOpenMenus());
+  }
+  window.addEventListener('blur', () => closeOpenMenus());
+}
+
+function useToast() {
+  const [toast, setToast] = useState(null);
+  const timer = useRef(null);
+  const show = useCallback((message, type) => {
+    clearTimeout(timer.current);
+    setToast({ message, type: type || 'info' });
+    timer.current = setTimeout(() => setToast(null), 2800);
+  }, []);
+  const clear = useCallback(() => {
+    clearTimeout(timer.current);
+    setToast(null);
+  }, []);
+  return { toast, show, clear };
+}
+
+function fileIconFor(name) {
+  const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
+  if (ext === '.md' || ext === '.mdx') return <FileText size={14} />;
+  if (ext === '.json') return <File size={14} />;
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes(ext)) {
+    return <Image size={14} />;
+  }
+  return <File size={14} />;
+}
+
+// Position a .node-menu in fixed coordinates so it never spills out of a
+// narrow sidebar. The menu CSS is position: fixed; the caller passes the
+// anchor element (the three-dot button or row) and we clamp to viewport.
+function menuPosStyle(anchorEl, extra) {
+  const r = anchorEl.getBoundingClientRect();
+  const estW = 170;
+  const estH = 240;
+  // Open just below the anchor element, right-aligned with it so the menu
+  // hugs the dots button. Clamp to the viewport on both axes.
+  let left = r.right - estW;
+  if (left < 8) left = r.left;
+  if (left + estW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - 8 - estW);
+  let top = r.bottom + 4;
+  if (top + estH > window.innerHeight - 8) top = Math.max(8, r.top - estH - 4);
+  return { position: 'fixed', left, top, zIndex: 200, ...extra };
+}
+function directoryActions(dir, onName, rename) {
+  return [
+    { label:t('新建文件'), icon:<FileText size={13} />, run:() => onName({ type:'file', dir }) },
+    { label:t('新建目录'), icon:<FolderPlus size={13} />, run:() => onName({ type:'directory', dir }) },
+    { label:t('重命名'), icon:<Pencil size={13} />, run:rename },
+  ];
+}
+
+function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpenFile, onDirToggle, onRefresh, show, transfers, registerMenu }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const isFile = !isDir;
+  const item = { name:node.name, path:nodePath, parent, isDir };
+  const doCopy = () => transfers.copy(item);
+  const doPaste = () => transfers.paste(isDir ? nodePath : parent);
+  const doRename = () => onName({ type:'rename', path:nodePath, name:node.name, refresh:onRefresh });
+  const doDelete = async () => {
+    const message = isFile
+      ? t('删除文件“{name}”？此操作不可撤销。', {name:node.name})
+      : t('删除目录“{name}”及其全部内容？此操作不可撤销。', {name:node.name});
+    if (!window.confirm(message)) return;
+    const result = await api.fsDelete(nodePath);
+    if (result.ok) { show(t('已删除'), 'success'); onRefresh(); }
+    else show(t('删除失败') + ' · ' + result.error, 'error');
+  };
+
+  const menuItems = isFile
+    ? [
+        { label: t('重命名'), icon: <File size={13} />, run: doRename },
+        { label: t('复制'), icon: <Copy size={13} />, run: doCopy },
+        { label: t('粘贴'), icon: <ClipboardPaste size={13} />, run: doPaste },
+        { label: t('删除文件'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
+      ]
+    : [
+        ...directoryActions(nodePath, onName, doRename),
+        { label: t('复制'), icon: <Copy size={13} />, run: doCopy },
+        { label: t('粘贴'), icon: <ClipboardPaste size={13} />, run: doPaste },
+        { label: t('删除目录'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
+      ];
+
+  const dotsRef = React.useRef(null);
+  const rowMenuStyle = menuOpen && dotsRef.current
+    ? menuPosStyle(dotsRef.current)
+    : { display: 'none' };
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <div
+        className={`tree-item ${isFile ? 'file-node' : 'dir-node'}`}
+        aria-expanded={isDir ? expanded : undefined}
+        {...transfers.rowProps(item)}
+        onClick={() => {
+          if (isDir) onDirToggle?.(nodePath);
+          else onOpenFile(nodePath, node.name);
+        }}
+      >
+        {isDir && <span className="chevron" aria-hidden="true">{expanded ? '▾' : '▸'}</span>}
+        <span className="file-icon">
+          {isDir ? <Folder size={14} /> : fileIconFor(node.name)}
+        </span>
+        <span className="tree-name" title={node.name}>{node.name}</span>
+        <button className="tree-dots" title={t('更多操作')}
+                  ref={dotsRef}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const next = !menuOpen;
+                    setMenuOpen(next);
+                    registerMenu?.(next ? () => setMenuOpen(false) : null);
+                  }}>
+            <span className="tree-dots-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                <circle cx="2.5" cy="7" r="1.6" fill="currentColor" />
+                <circle cx="7" cy="7" r="1.6" fill="currentColor" />
+                <circle cx="11.5" cy="7" r="1.6" fill="currentColor" />
+              </svg>
+            </span>
+        </button>
+      </div>
+
+      {menuOpen && (
+        <div className="node-menu" data-keep="1"
+             style={rowMenuStyle}
+        >
+          {menuItems.map((item) => (
+            <button key={item.label}
+                    className={`node-menu-item ${item.danger ? 'danger' : ''}`}
+                    onClick={() => { closeOpenMenus(); item.run(); }}>
+              {item.icon} {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspaceName, onPathChange, show, flashWs, onFlashDone }) {
+  const [expanded, setExpanded] = useState({});
+  const [dirCache, setDirCache] = useState({});
+  const [wsMenuOpen, setWsMenuOpen] = useState(null);
+  const [naming, setNaming] = useState(null);
+  const requests = useRef(new Map());
+  const wsDotsRefs = React.useRef({});
+  React.useEffect(() => {
+    if (!flashWs) return undefined;
+    const t = setTimeout(() => onFlashDone && onFlashDone(), 900);
+    return () => clearTimeout(t);
+  }, [flashWs, onFlashDone]);
+
+  // One closer at a time: when a node's menu opens it replaces the current
+  // closer; when it closes it clears itself. The global pointerdown handler
+  // above calls this to dismiss any open menu on outside click.
+  const registerMenu = useCallback((closer) => {
+    closeAllMenus = closer || null;
+  }, []);
+
+  const refreshDir = useCallback(async dirPath => {
+    const request = Symbol();
+    requests.current.set(dirPath, request);
+    const result = await api.fsListDir(dirPath).catch(err => ({ok:false, error:err.message}));
+    if (requests.current.get(dirPath) !== request) return;
+    requests.current.delete(dirPath);
+    setDirCache(prev => ({ ...prev, [dirPath]:result }));
+  }, []);
+
+  useEffect(() => {
+    for (const ws of workspaces) refreshDir(ws.rootPath);
+  }, [workspaces, refreshDir]);
+
+  const expand = path => setExpanded(prev => ({...prev, [path]:true}));
+  function moveBranch(from, to) {
+    onPathChange(from, to);
+    // Keep an expanded subtree readable at its new path. Do not leave stale
+    // listings for the next folder created under the old name.
+    const affected = key => key === from || key.startsWith(from + '/');
+    function rekey(previous) {
+      const keys = Object.keys(previous).filter(affected);
+      if (!keys.length) return previous;
+      const next = {...previous};
+      for (const key of keys) {
+        next[to + key.slice(from.length)] = previous[key];
+        delete next[key];
+      }
+      return next;
+    }
+    setDirCache(rekey);
+    setExpanded(rekey);
+    for (const key of requests.current.keys()) {
+      if (affected(key)) {
+        requests.current.delete(key);
+        refreshDir(to + key.slice(from.length));
+      }
+    }
+  }
+  const transfers = useTreeTransfers({dirCache, refreshDir, expand, onPathChange:moveBranch, show});
+
+  function toggleDir(path, open) {
+    setExpanded(prev => ({...prev, [path]:!open}));
+    if (!open) refreshDir(path);
+  }
+
+  async function submitName(name) {
+    const { type, dir } = naming;
+    if (name === naming.name) return {ok:true};
+    if (type === 'workspace') {
+      const result = await api.workspaceRename(dir, name);
+      if (result.ok) onWorkspaceName(dir, result.name);
+      return result;
+    }
+    if (type === 'rename') {
+      const result = await api.fsRename(naming.path, name);
+      if (result.ok) {
+        const parent = naming.path.slice(0, naming.path.lastIndexOf('/'));
+        transfers.rebase(naming.path, parent + '/' + name);
+        await naming.refresh();
+      }
+      return result;
+    }
+    if (type === 'file' && !name.includes('.')) name += '.md';
+    const result = type === 'file' ? await api.fsCreateFile(dir, name) : await api.fsCreateDir(dir, name);
+    if (!result.ok) return result;
+    expand(dir);
+    await refreshDir(dir);
+    if (type === 'file') onOpenFile(dir + '/' + name, name);
+    return result;
+  }
+
+  // Only workspace roots start open. A child is loaded on its first expansion.
+  const renderDirChildren = (dirPath, depth) => {
+    const cache = dirCache[dirPath];
+    const refreshWs = () => refreshDir(dirPath);
+    if (!cache) return <div className="tree-status" role="status">{t('加载中…')}</div>;
+    if (!cache.ok) return <button className="tree-status" title={cache.error} onClick={refreshWs}>{t('无法读取目录，点击重试')}</button>;
+    if (!cache.files.length && !cache.directories.length) return <div className="tree-status">{t('空目录')}</div>;
+    return (
+      <div className={`workspace-files${depth ? '' : ' root'}`}>
+        {cache.directories.map((d) => {
+          const childPath = `${dirPath}/${d}`;
+          const childExpanded = expanded[childPath] === true;
+          return (
+              <div key={childPath}>
+                <TreeNode
+                  node={{ name: d }}
+                  path={childPath}
+                  isDir
+                  expanded={childExpanded}
+                  onName={setNaming}
+                  onDirToggle={() => toggleDir(childPath, childExpanded)}
+                  onOpenFile={onOpenFile}
+                  onRefresh={refreshWs}
+                  show={show}
+                  parent={dirPath}
+                  transfers={transfers}
+                  registerMenu={registerMenu} />
+                {childExpanded && renderDirChildren(childPath, depth + 1)}
+              </div>
+          );
+        })}
+        {cache.files.map((f) => (
+          <TreeNode key={`${dirPath}/${f}`}
+                  node={{ name: f }}
+                  path={`${dirPath}/${f}`}
+                  onName={setNaming}
+                  onOpenFile={onOpenFile}
+                  onRefresh={refreshWs}
+                  show={show}
+                  parent={dirPath}
+                  transfers={transfers}
+                  registerMenu={registerMenu} />
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="workspace-panel">
+      <div className="workspace-tree" style={{ flex: 1, overflow: 'auto', padding: 8 }}>
+        {workspaces.length === 0 && (
+          <div style={{ padding: '14px 8px', color: 'var(--text-muted)', fontSize: 13 }}>
+            {t('点击上方的 + 添加工作区。')}
+          </div>
+        )}
+        {workspaces.map((ws) => {
+          const key = ws.rootPath;
+          const isExpanded = expanded[key] !== false;
+          return (
+            <div key={ws.rootPath} style={{ marginBottom: 6 }}>
+              <div className={`workspace-root${flashWs === ws.rootPath ? ' ws-flash' : ''}`}
+                   {...transfers.rowProps({name:ws.name,path:key,isDir:true})}
+                   aria-expanded={isExpanded}
+                   onClick={() => toggleDir(key, isExpanded)}
+                   title={ws.rootPath}>
+                <span className="chevron" aria-hidden="true">{isExpanded ? '▾' : '▸'}</span>
+                <Folder size={15} />
+                <span className="tree-name">{ws.name}</span>
+                <button className="tree-dots" title={t('工作区菜单')}
+                        ref={(el) => { wsDotsRefs.current[ws.rootPath] = el; }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const next = wsMenuOpen === ws.rootPath ? null : ws.rootPath;
+                          setWsMenuOpen(next);
+                          registerMenu(next ? () => setWsMenuOpen(null) : null);
+                        }}>
+                  <span className="tree-dots-icon" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                      <circle cx="2.5" cy="7" r="1.6" fill="currentColor" />
+                      <circle cx="7" cy="7" r="1.6" fill="currentColor" />
+                      <circle cx="11.5" cy="7" r="1.6" fill="currentColor" />
+                    </svg>
+                  </span>
+                </button>
+                {wsMenuOpen === ws.rootPath && (
+                  <div className="node-menu" data-keep="1" onClick={e => e.stopPropagation()}
+                        style={wsMenuOpen === ws.rootPath && wsDotsRefs.current[ws.rootPath]
+                          ? menuPosStyle(wsDotsRefs.current[ws.rootPath])
+                          : { display: 'none' }}>
+                    {directoryActions(key, setNaming, () => setNaming({type:'workspace', dir:key, name:ws.name})).map(item => (
+                      <button className="node-menu-item" key={item.label} onClick={() => { closeOpenMenus(); item.run(); }}>
+                        {item.icon} {item.label}
+                      </button>
+                    ))}
+                    {transfers.hasCopy() && <button className="node-menu-item" onClick={() => {
+                      closeOpenMenus();
+                      transfers.paste(key);
+                    }}><ClipboardPaste size={13} /> {t('粘贴')}</button>}
+                    <button className="node-menu-item danger"
+                            onClick={() => {
+                              setWsMenuOpen(null);
+                              registerMenu(null);
+                              if (window.confirm(t('从列表移除工作区“{name}”？磁盘文件将保留。',{name:ws.name}))) {
+                                onRemoveWorkspace(ws.rootPath);
+                              }
+                            }}>
+                      <X size={13} /> {t('删除工作区')}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {isExpanded && renderDirChildren(ws.rootPath, 0)}
+            </div>
+          );
+        })}
+      </div>
+      {naming && <TreeNameDialog action={naming} onSubmit={submitName} onClose={() => setNaming(null)} />}
+    </div>
+  );
+}
+
+function MarkdownPreview({ content, onContentChange, filePath, workspacePath, editor, onReady, editDiagram, editFormula }) {
+  const hostRef = useRef(null);
+  const [progress, setProgress] = useState({ stage: t('正在排版正文'), percent: 15 });
+  const [image, setImage] = useState(null);
+  React.useLayoutEffect(() => {
+    const host = hostRef.current;
+    let disposed = false, ready = false, frame;
+    const refresh = () => {
+      if (!ready) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => finishPreview(host));
+    };
+    let handle;
+    async function initialize() {
+      // Let Chromium paint the loading state before parsing a large file.
+      if (content.length > 50000 || content.includes('mermaid')) {
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      }
+      if (disposed) return;
+      handle = createPreviewEditor(host, content, filePath, onContentChange, refresh, workspacePath);
+      await finishPreview(host, state => { if (!disposed) setProgress(state); });
+    }
+    editor.current = null;
+    initialize()
+      .catch(err => console.error('预览加载失败', err))
+      .finally(() => {
+        if (disposed) return;
+        ready = true;
+        editor.current = handle;
+        setProgress(null);
+      });
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      clearColors();
+      handle?.destroy();
+      editor.current = null;
+    };
+  }, [editor, onContentChange, filePath, workspacePath]);
+
+  React.useLayoutEffect(() => {
+    if (!progress && editor.current) onReady(editor.current);
+  }, [progress, editor, onReady]);
+  return (
+    <>
+    {progress && <Loading {...progress} />}
+    <div
+      aria-busy={!!progress}
+      ref={hostRef}
+      className="md-editable-host"
+      onDragStart={e => { if (e.target.matches('img')) e.preventDefault(); }}
+      onClick={e => {
+        const img = e.target;
+        if (!img.matches('img') || img.closest('.md-formula,.mermaid-diagram')) return;
+        e.preventDefault();
+        if (!img.naturalWidth || !img.naturalHeight || !onContentChange) return;
+        hostRef.current.focus({ preventScroll:true });
+        const range = document.createRange();
+        range.selectNode(img);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        setImage(img);
+      }}
+      onDoubleClick={event => {
+        const math = event.target.closest('.md-formula[data-math]');
+        if (math) {
+          event.preventDefault();
+          editFormula(math);
+          return;
+        }
+        const node = event.target.closest('.mermaid-diagram');
+        if (node && window.mermaid) {
+          event.preventDefault();
+          editDiagram(node);
+        }
+      }}
+      contentEditable={onContentChange ? "true" : "false"}
+      data-gramm="false"
+      spellCheck={false}
+      style={{
+        visibility: progress ? 'hidden' : 'visible',
+        minHeight: '100%', height: '100%', overflow: 'auto',
+        padding: '24px 32px',
+        fontFamily: '-apple-system, "Segoe UI", Roboto, sans-serif',
+        fontSize: 15, lineHeight: 1.7, color: 'var(--text)',
+        outline: 'none', caretColor: 'var(--accent)',
+        background: 'var(--panel)',
+      }}
+    />
+    {image && <ImageResizer image={image} editor={editor} setImage={setImage} />}
+    </>
+  );
+}
+
+function Loading({stage, percent}) {
+  return <div className="document-loading" role="status">
+    <div><span>{stage}</span><strong>{percent}%</strong></div>
+    <progress aria-label={t('打开文档进度')} value={percent} max="100" />
+  </div>;
+}
+
+function ExportProgress({ format, name, stage, percent }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog className="export-progress" ref={dialog} aria-labelledby="export-title"
+            onCancel={(event) => event.preventDefault()}>
+      <div className="export-heading">
+        <FileText size={20} aria-hidden="true" />
+        <strong id="export-title">{t('正在导出 {format}',{format:format.toUpperCase()})}</strong>
+        <span>{percent}%</span>
+      </div>
+      <div className="export-name" title={name}>{name}</div>
+      <progress aria-label={t('导出进度')} value={percent} max="100" />
+      <div role="status">{stage}</div>
+    </dialog>
+  );
+}
+
+function EditorTabs({tabs, activeId, onSelect, onClose}) {
+  const strip = useRef(null);
+  React.useLayoutEffect(() => {
+    const el = strip.current;
+    const selected = el.querySelector('.active');
+    if (!selected) return;
+    const reveal = () => selected.scrollIntoView({block:'nearest', inline:'nearest'});
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(el);
+    observer.observe(selected);
+    return () => observer.disconnect();
+  }, [activeId, tabs.length]);
+
+  useEffect(() => {
+    const el = strip.current;
+    function scrollTabs(event) {
+      if (event.ctrlKey || event.metaKey || event.deltaX || !event.deltaY || el.scrollWidth <= el.clientWidth) return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? el.clientWidth : 1;
+      el.scrollLeft += event.deltaY * unit;
+    }
+    el.addEventListener('wheel', scrollTabs, {passive:false});
+    return () => el.removeEventListener('wheel', scrollTabs);
+  }, []);
+
+  return <div className="tab-strip" ref={strip}>
+    {tabs.map(tab => (
+      <div key={tab.id} className={tab.id === activeId ? 'editor-tab active' : 'editor-tab'}
+        onClick={() => onSelect(tab.id)} title={tab.path}>
+        <FileText size={13} />
+        <span className="tab-name">{tab.name}</span>
+        {tab.dirty && <span className="dirty" title={t('未保存的更改')} />}
+        <button className="tab-close" aria-label={t('关闭') + ' ' + tab.name}
+          onClick={e => { e.stopPropagation(); onClose(tab.id); }}>
+          <X size={12} />
+        </button>
+      </div>
+    ))}
+  </div>;
+}
+
+function App() {
+  const [prefs, setPrefs] = useState(initialPreferences);
+  const [page, setPage] = useState(initialPreferences.toured ? null : 'tour');
+  const closePage = () => setPage(null);
+  const [workspaces, setWorkspaces] = useState([]);
+  const [openTabs, setOpenTabs] = useState([]);
+  const [activeTabId, setActiveTabId] = useState(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [viewMode, setViewMode] = useState('preview');
+  const [editorContent, setEditorContent] = useState('');
+  const { toast, show, clear: clearToast } = useToast();
+  const editorRef = useRef(null);
+  const change = updates => {
+    const next = {...prefs, ...updates};
+    applyPreferences(next);
+    setPrefs(next);
+    if (!savePreferences(next)) show(t('无法保存偏好设置'), 'error');
+  };
+  useEffect(() => {
+    if (page === 'tour' && !prefs.toured) {
+      const next = {...prefs, toured:true};
+      setPrefs(next);
+      if (!savePreferences(next)) show(t('无法保存偏好设置'), 'error');
+    }
+  }, [page, prefs, show]);
+  const pendingSelection = useRef(null);
+  const [diagram, setDiagram] = useState(null);
+  const [formula, setFormula] = useState(null);
+  const [warning, setWarning] = useState(null);
+  const onReady = useCallback(handle => {
+    editorRef.current = handle;
+    const pending = pendingSelection.current;
+    pendingSelection.current = null;
+    if (pending?.tab === activeTabId && pending.range) handle.reveal(pending.range);
+  }, [activeTabId]);
+  function toggleView() {
+    pendingSelection.current = {tab:activeTabId, range:editorRef.current?.selection()};
+    setViewMode(mode => mode === 'preview' ? 'code' : 'preview');
+  }
+  useEffect(() => { setWarning(null); }, [activeTabId]);
+  useEffect(() => {
+    if (viewMode !== 'code') return;
+    const images = warning?.tab === activeTabId ? warning.images : [];
+    editorRef.current?.markMissing?.(images.map(item => item.line), images[warning?.index]);
+  }, [warning, viewMode, activeTabId]);
+  const [flashWs, setFlashWs] = useState(null);
+
+  useEffect(() => {
+    api.workspaceList().then((list) => {
+      if (Array.isArray(list) && list.length > 0) {
+        setWorkspaces(list.map((entry) => ({
+          name: entry.name || entry.rootPath?.split(/[\\/]/).pop() || t('工作区'),
+          rootPath: entry.rootPath,
+        })));
+      }
+    }).catch(err => show(t('读取工作区失败') + ' · ' + err.message, 'error'));
+  }, [show]);
+
+  const addWorkspace = useCallback(async () => {
+    const result = await api.workspaceAdd(workspaces.map((w) => w.rootPath));
+    if (result.ok) {
+      if (result.duplicate) {
+        // The folder is already a workspace: flash that row to tell the
+        // user it was already added rather than creating a duplicate.
+        setFlashWs(result.rootPath);
+        show(t('该工作区已经添加过了'), 'info');
+        return;
+      }
+      setWorkspaces((prev) => [...prev, { name: result.name, rootPath: result.rootPath }]);
+    } else if (!result.canceled) {
+      show(t('添加工作区失败') + ' · ' + result.error, 'error');
+    }
+  }, [show, workspaces]);
+
+  const removeWorkspace = useCallback(async (rootPath) => {
+    const result = await api.workspaceRemove(rootPath);
+    if (result.ok) setWorkspaces(prev => prev.filter(w => w.rootPath !== rootPath));
+    else show(result.error, 'error');
+  }, [show]);
+
+  function onWorkspaceName(rootPath, name) {
+    setWorkspaces(prev => prev.map(ws => ws.rootPath === rootPath ? {...ws, name} : ws));
+  }
+
+  function onPathChange(oldPath, newPath) {
+    const from = oldPath.replace(/\\/g, '/');
+    setOpenTabs(prev => prev.map(tab => {
+      const current = tab.path.replace(/\\/g, '/');
+      if (current !== from && !current.startsWith(from + '/')) return tab;
+      const path = newPath + current.slice(from.length);
+      return {...tab, path, name:path.split(/[\\/]/).pop()};
+    }));
+  }
+
+  const requestId = useRef(0);
+  const [opening, setOpening] = useState('');
+  const openFile = useCallback(async (filePath, name) => {
+    const id = ++requestId.current;
+    setOpening('');
+    const existing = openTabs.find(t => t.path.replace(/\\/g, '/') === filePath.replace(/\\/g, '/'));
+    if (existing) {
+      setActiveTabId(existing.id);
+      setEditorContent(existing.content);
+      return;
+    }
+    setOpening(name);
+    const result = await api.fsReadFile(filePath).catch(err => ({ error:err.message }));
+    if (id !== requestId.current) return;
+    setOpening('');
+    if (!result.ok) {
+      show(t('无法打开 {name}', {name}) + ' · ' + result.error, 'error');
+      return;
+    }
+    const tabId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tab = { id: tabId, path: filePath, name, content: result.text, savedContent: result.text, dirty: false };
+    setOpenTabs((prev) => [...prev, tab]);
+    setActiveTabId(tabId);
+    setEditorContent(result.text);
+  }, [openTabs, show]);
+
+  const closeTab = useCallback((tabId) => {
+    setOpenTabs((prev) => {
+      const next = prev.filter((t) => t.id !== tabId);
+      if (activeTabId === tabId) {
+        if (next.length > 0) {
+          const last = next[next.length - 1];
+          setActiveTabId(last.id);
+          setEditorContent(last.content);
+        } else {
+          setActiveTabId(null);
+          setEditorContent('');
+        }
+      }
+      return next;
+    });
+  }, [activeTabId]);
+
+  const selectTab = useCallback((tabId) => {
+    requestId.current++;
+    setOpening('');
+    const tab = openTabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    setActiveTabId(tabId);
+    setEditorContent(tab.content);
+  }, [openTabs]);
+
+  const updateContent = useCallback((value) => {
+    setWarning(null);
+    setEditorContent(value);
+    setOpenTabs((prev) =>
+      prev.map((t) => t.id === activeTabId ? { ...t, content: value, dirty: value !== t.savedContent } : t),
+    );
+  }, [activeTabId]);
+
+  const activeTab = openTabs.find((t) => t.id === activeTabId) || null;
+  const workspacePath = useMemo(() => {
+    if (!activeTab) return;
+    const normalize = path => path.replace(/\\/g, '/').replace(/\/$/, '');
+    const source = normalize(activeTab.path);
+    return workspaces.map(w => w.rootPath)
+      .filter(root => source.startsWith(normalize(root) + '/'))
+      .sort((a, b) => b.length - a.length)[0];
+  }, [activeTab?.path, workspaces]);
+
+  const saveActive = useCallback(async () => {
+    if (!activeTab) return;
+    const result = await api.fsWriteFile(activeTab.path, activeTab.content);
+    if (result.ok) {
+      setOpenTabs((prev) =>
+        prev.map((t) => t.id === activeTab.id ? { ...t, savedContent: activeTab.content, dirty: t.content !== activeTab.content } : t),
+      );
+      show(t('已保存'), 'success');
+    } else {
+      show(t('保存失败') + ' · ' + result.error, 'error');
+    }
+  }, [activeTab, show]);
+
+  const saveAs = useCallback(async () => {
+    if (!activeTab) return;
+    const result = await api.fsSaveAs(activeTab.content);
+    if (result.ok) {
+      const name = result.path.split(/[\\/]/).pop();
+      setOpenTabs((prev) =>
+        prev.map((t) =>
+          t.id === activeTab.id
+            ? { ...t, path: result.path, name, savedContent: t.content, dirty: false }
+            : t,
+        ),
+      );
+      show(t('已另存为 {name}',{name}), 'success');
+    } else if (!result.canceled) {
+      show(t('另存为失败') + ' · ' + (result.error || t('未知错误')), 'error');
+    }
+  }, [activeTab, show]);
+
+  // Close guard: main intercepts window close when tabs are dirty.
+  const [closeGuardOpen, setCloseGuardOpen] = useState(false);
+
+  useEffect(() => {
+    api.onWindowClosing(() => { setPage(null); setCloseGuardOpen(true); });
+  }, []);
+
+  // Keep main informed of dirty tab count for the close guard.
+  useEffect(() => {
+    const count = openTabs.filter((t) => t.dirty).length;
+    if (typeof window.__luluSetDirtyTabs === 'function') window.__luluSetDirtyTabs(count);
+  }, [openTabs]);
+
+  const dirtyTabs = openTabs.filter((t) => t.dirty);
+
+  const saveAll = useCallback(async () => {
+    let failed = 0;
+    for (const tab of openTabs) {
+      if (!tab.dirty) continue;
+      const result = await api.fsWriteFile(tab.path, tab.content);
+      if (result.ok) {
+        setOpenTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, savedContent: t.content, dirty: false } : t));
+      } else {
+        failed += 1;
+      }
+    }
+    setCloseGuardOpen(false);
+    if (failed === 0) {
+      api.isCloseAllowed();
+    } else {
+      show(t('有 {n} 个文件保存失败',{n:failed}), 'error');
+    }
+  }, [openTabs, show]);
+
+  useEffect(() => {
+    return api.onMenuAction(action => {
+      if (closeGuardOpen || exporting.current) return;
+      if (action !== 'guide' && document.querySelector('dialog[open]:not(.settings-dialog):not(.tour)')) return;
+      if (['appearance','guide','about','tour'].includes(action)) {
+        setSearchOpen(false);
+        setPage(action);
+      } else if (!page) {
+        if (action === 'workspace') addWorkspace();
+        if (action === 'save') saveActive();
+        if (action === 'save-as') saveAs();
+      }
+    });
+  }, [saveActive, saveAs, addWorkspace, page, closeGuardOpen]);
+
+  const [exportProgress, setExportProgress] = useState(null);
+  const exporting = useRef(false);
+  const exportDocument = useCallback(async (format, editableMath = false) => {
+    if (!activeTab || exporting.current) return;
+    exporting.current = true;
+    setWarning(null);
+    clearToast();
+    const job = { format, name: activeTab.name };
+    setExportProgress({ ...job, stage: t('正在准备文档'), percent: 0 });
+    let unsubscribe;
+    try {
+      unsubscribe = api.onExportProgress(({ stage, percent }) => {
+        setExportProgress({ ...job, stage, percent });
+      });
+      const result = await api.exportDocument({
+        format, editableMath, workspacePath, sourcePath: activeTab.path, content: activeTab.content,
+      });
+      if (result.canceled) return;
+      if (result.missing?.length) {
+        pendingSelection.current = null;
+        setViewMode('code');
+        setWarning({tab:activeTab.id, images:result.missing, index:0});
+        return;
+      }
+      if (!result.ok) throw new Error(result.error || t('未知错误'));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      show(t('已导出到 {path}',{path:result.outputPath}), 'success');
+    } catch (error) {
+      show(t('导出失败') + ' · ' + (error.message || error), 'error');
+    } finally {
+      unsubscribe?.();
+      exporting.current = false;
+      setExportProgress(null);
+    }
+  }, [activeTab, workspacePath, show, clearToast]);
+
+  const [insert, setInsert] = useState(null);
+  const run = useCallback((kind, data) => {
+    if (!activeTab || !editorRef.current || exporting.current) return;
+    if (kind === 'link' || kind === 'image') {
+      const initial = editorRef.current.context();
+      setInsert({ kind, initial, tabId: activeTab.id });
+    } else editorRef.current.execute(kind, data);
+  }, [activeTab]);
+
+  useEffect(() => {
+    const handler = (event) => {
+      if (exporting.current || event.isComposing || closeGuardOpen) return;
+      if (event.key !== 'F1' && (insert || diagram || formula || document.querySelector('.tree-name-dialog'))) return;
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (key === 'f1' || (mod && key === ',')) {
+        event.preventDefault();
+        setSearchOpen(false);
+        setPage(key === 'f1' ? 'guide' : 'appearance');
+        return;
+      }
+      if (page) return;
+      if (mod && event.shiftKey && key === 'o') { event.preventDefault(); addWorkspace(); return; }
+      if (mod && key === 's') { event.preventDefault(); event.shiftKey ? saveAs() : saveActive(); return; }
+      if (mod && key === 'f') { event.preventDefault(); setSearchOpen(true); return; }
+      if (!event.target.closest('.editor-body')) return;
+      const action = shortcut(event);
+      if (action) {
+        event.preventDefault();
+        event.stopPropagation();
+        run(action);
+      }
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [saveActive, saveAs, run, insert, diagram, formula, page, closeGuardOpen, addWorkspace]);
+
+  const runSearch = useCallback(async ({ query, scope, fileMask, roots }) => {
+    if (!query || (roots || []).length === 0) return [];
+    const mode = scope === 'directory' ? 'content' : 'filename';
+    const response = await api.search({ query, mode, fileMask, roots });
+    if (response.ok) return response.results;
+    return [];
+  }, []);
+
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="app-header">
+        <button className="icon-btn" title={sidebarOpen ? t('收起侧栏') : t('展开侧栏')}
+                onClick={() => setSidebarOpen((v) => !v)}>
+          <Folder size={16} />
+        </button>
+        <div className="logo">
+          <img src="./icons/icon.png" srcSet="./icons/icon@2x.png 2x" width="22" height="22" alt="" draggable={false} />
+          Lulu MD
+        </div>
+        <button className="icon-btn" data-action="workspace" title={t('添加工作区')} onClick={addWorkspace}>
+          <Plus size={16} />
+        </button>
+        <button className="icon-btn" data-action="search" title={t('搜索')} onClick={() => setSearchOpen((v) => !v)}>
+          <Search size={16} />
+        </button>
+        <button className="icon-btn" data-action="settings" title={t('设置') + (/Mac/.test(navigator.platform) ? ' (⌘,)' : ' (Ctrl+,)')} aria-label={t('设置')}
+                onClick={() => setPage('appearance')}>
+          <Settings size={16} />
+        </button>
+        <div style={{ flex: 1 }} />
+        <div className="document-actions">
+          <button className="btn" disabled={!activeTab || !!exportProgress} onClick={() => exportDocument('pdf')} data-export="PDF" title={t('导出 {format}', {format:'PDF'})}>
+            {t('导出 {format}', {format:'PDF'})}
+          </button>
+          <div className="docx-actions">
+            <button className="btn" disabled={!activeTab || !!exportProgress} onClick={() => exportDocument('docx')} data-export="DOCX" title={t('导出 {format}', {format:'DOCX'})}>
+              {t('导出 {format}', {format:'DOCX'})}
+            </button>
+            <button className="btn" disabled={!activeTab || !!exportProgress} aria-label={t('DOCX 公式选项')}
+              title={t('DOCX 公式选项')} popovertarget="docx-options"><ChevronDown size={14} /></button>
+            <div id="docx-options" popover="auto">
+              {[t('公式转高清图片（默认）'),t('Word 可编辑公式')].map((label,index) =>
+                <button key={label} className="node-menu-item" onClick={e => {
+                  e.currentTarget.parentElement.hidePopover();
+                  exportDocument('docx', index === 1);
+                }}>{label}</button>)}
+            </div>
+          </div>
+          <button className="btn" onClick={saveAs} title={t('另存为') + ' (Ctrl+Shift+S)'}>{t('另存为')}</button>
+          <button className="btn primary" onClick={saveActive} data-action="save" title={t('保存')}>
+            <Save size={14} /> {t('保存')}
+          </button>
+        </div>
+      </div>
+
+      <div className="app-shell" style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+        {(sidebarOpen || page === 'tour') && (
+          <>
+            <div
+              style={{ width: window.__luluSidebarWidth || 280, flexShrink: 0 }}
+              className="sidebar"
+            >
+              <WorkspacePanel
+                workspaces={workspaces}
+                onOpenFile={openFile}
+                onRemoveWorkspace={removeWorkspace}
+                onWorkspaceName={onWorkspaceName}
+                onPathChange={onPathChange}
+                show={show}
+                flashWs={flashWs}
+                onFlashDone={() => setFlashWs(null)}
+              />
+            </div>
+            <div
+              className="sidebar-resizer"
+              title={t('拖动调整宽度')}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                const resizerEl = e.currentTarget;
+                const sidebarEl = resizerEl.previousElementSibling;
+                if (!sidebarEl) return;
+                const startX = e.clientX;
+                const startW = sidebarEl.getBoundingClientRect().width;
+                const shellEl = document.querySelector('.app-shell');
+                resizerEl.classList.add('dragging');
+                if (shellEl) shellEl.classList.add('resizing');
+                let pendingX = null;
+                let rafId = 0;
+                const applyWidth = () => {
+                  rafId = 0;
+                  if (pendingX == null) return;
+                  const next = Math.max(180, Math.min(600, startW + (pendingX - startX)));
+                  sidebarEl.style.width = `${next}px`;
+                  window.__luluSidebarWidth = next;
+                  pendingX = null;
+                };
+                const onMove = (moveEvent) => {
+                  pendingX = moveEvent.clientX;
+                  if (!rafId) rafId = requestAnimationFrame(applyWidth);
+                };
+                const onUp = () => {
+                  if (rafId) cancelAnimationFrame(rafId);
+                  if (pendingX != null) applyWidth();
+                  resizerEl.classList.remove('dragging');
+                  if (shellEl) shellEl.classList.remove('resizing');
+                  document.removeEventListener('mousemove', onMove);
+                  document.removeEventListener('mouseup', onUp);
+                  document.body.style.cursor = '';
+                  document.body.style.userSelect = '';
+                };
+                document.addEventListener('mousemove', onMove);
+                document.addEventListener('mouseup', onUp);
+                document.body.style.cursor = 'col-resize';
+                document.body.style.userSelect = 'none';
+              }}
+            />
+          </>
+        )}
+
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: 'var(--panel)' }}>
+          {openTabs.length > 0 && (
+            <EditorTabs tabs={openTabs} activeId={activeTabId} onSelect={selectTab} onClose={closeTab} />
+          )}
+
+          <div className="toolbar-row">
+            <FormatToolbar key={activeTabId + viewMode} disabled={!activeTab} editor={editorRef} run={run} />
+            <button className="icon-btn" data-action="mode" title={t('切换源码与可视化编辑')}
+                    onMouseDown={e => e.preventDefault()} onClick={toggleView}>
+              {viewMode === 'preview' ? <Code size={14} /> : <FileText size={14} />}
+            </button>
+          </div>
+
+          {warning && warning.tab === activeTabId && viewMode === 'code' && (
+            <div className="image-warning" role="alert">
+              <span title={warning.images[warning.index].src}>
+                {t('图片无法加载，请删除或修复后重新导出。第 {line} 行',{line:warning.images[warning.index].line})} · {warning.images[warning.index].src}
+              </span>
+              {warning.images.length > 1 && <button onClick={() => setWarning({...warning,
+                index:(warning.index+1) % warning.images.length})}>{t('下一处')} ({warning.index+1}/{warning.images.length})</button>}
+              <button onClick={() => setWarning(null)}>{t('关闭')}</button>
+            </div>
+          )}
+          <div className="editor-body" style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+            {opening && <Loading stage={t('正在读取 {name}',{name:opening})} percent={5} />}
+            {activeTab ? (
+              viewMode === 'code' ? (
+                <LuluMarkdownEditor key={activeTab.id}
+                  value={editorContent}
+                  onChange={updateContent}
+                  mode="code"
+                  onReady={onReady}
+                />
+              ) : (
+                <div style={{ height: '100%', position: 'relative' }}>
+                  <MarkdownPreview onReady={onReady} editDiagram={setDiagram} editFormula={setFormula} key={activeTab.id} editor={editorRef} workspacePath={workspacePath} filePath={activeTab.path} content={editorContent} onContentChange={updateContent} />
+                  <div style={{ position: 'absolute', bottom: 12, right: 12,
+                                background: 'var(--panel)', border: '1px solid var(--border)',
+                                borderRadius: 6, padding: '4px 8px',
+                                boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+                    <button className="icon-btn" style={{ width: 22, height: 22 }}
+                            onMouseDown={e => e.preventDefault()} onClick={toggleView} title={t('编辑源码')}>
+                      <Code size={12} />
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            height: '100%', color: 'var(--text-muted)', fontSize: 14 }}>
+                {t('从工作区选择文件，开始编辑。')}
+              </div>
+            )}
+          </div>
+
+          <div className="status-bar">
+            <span>{activeTab ? activeTab.name : t('尚未打开文件')}</span>
+            <span>{activeTab ? (activeTab.dirty ? t('未保存的更改') : t('已保存')) : ''}</span>
+          </div>
+        </div>
+      </div>
+
+      {page === 'tour' && <Tour prefs={prefs} change={change} close={closePage}/>}
+      {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage}/>}
+
+      {searchOpen && (
+        <>
+          <div className="search-backdrop" onClick={() => setSearchOpen(false)} />
+          <SearchOverlay
+            onSearch={runSearch}
+            onClose={() => setSearchOpen(false)}
+            onOpenFile={openFile}
+            workspaces={workspaces}
+          />
+        </>
+      )}
+
+      {insert && <InsertDialog {...insert} sourcePath={activeTab?.path} onDone={data => {
+        setInsert(null);
+        if (data && activeTab?.id === insert.tabId) {
+          setTimeout(() => editorRef.current?.execute(insert.kind, data), 0);
+        }
+      }} />}
+      {formula && <FormulaDialog node={formula} onClose={next => {
+        setFormula(null);
+        if (next) editorRef.current?.replaceFormula(formula, next);
+      }} />}
+      {diagram && <DiagramDialog node={diagram} onClose={code => {
+        setDiagram(null);
+        if (code !== undefined) editorRef.current?.replaceDiagram(diagram, code);
+      }} />}
+      {exportProgress && <ExportProgress {...exportProgress} />}
+      {toast && <div className={`toast ${toast.type}`}>{toast.message}</div>}
+      {closeGuardOpen && (
+        <div className="close-guard-overlay">
+          <div className="close-guard-modal">
+            <h3>{t('未保存的更改')}</h3>
+            <p>
+              {t('有 {n} 个文件尚未保存。',{n:dirtyTabs.length})}
+            </p>
+            {dirtyTabs.length > 0 && (
+              <ul className="close-guard-list">
+                {dirtyTabs.map((t) => (
+                  <li key={t.id}>
+                    {t.name}
+                    <span className="close-guard-path">{t.path}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="close-guard-actions">
+              <button className="btn" onClick={() => setCloseGuardOpen(false)}>
+                {t('取消')}
+              </button>
+              <button className="btn" onClick={() => { setCloseGuardOpen(false); api.isCloseAllowed(); }}>
+                {t('放弃更改')}
+              </button>
+              <button className="btn primary" onClick={saveAll}>
+                {t('全部保存')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SearchOverlay({ onSearch, onClose, onOpenFile, workspaces }) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [scope, setScope] = useState('project');
+  const [fileMask, setFileMask] = useState('*.md');
+
+  // Global Escape handler: closes the search panel even when the input
+  // is not focused (e.g. the user clicked into the results list).
+  useEffect(() => {
+    const handler = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  const scopes = [
+    { id: 'project', label: t('文件名') },
+    { id: 'directory', label: t('文件内容') },
+    { id: 'scope', label: t('范围') },
+  ];
+
+  const searchRoots = useMemo(() => {
+    if (scope === 'directory') {
+      return workspaces.map((w) => w.rootPath);
+    }
+    return workspaces.map((w) => w.rootPath);
+  }, [workspaces, scope]);
+
+  const runSearch = useCallback(async () => {
+    if (!query.trim()) { setResults([]); return; }
+    setLoading(true);
+    const found = await onSearch({
+      query: query.trim(),
+      scope,
+      fileMask,
+      roots: searchRoots,
+    });
+    setResults(found);
+    setLoading(false);
+  }, [query, onSearch, scope, fileMask, searchRoots]);
+
+  const filteredResults = results;
+
+  return (
+    <div className="search-overlay">
+      <div className="search-input-row">
+        <div className="search-scope-tabs">
+          {scopes.map((s) => (
+            <button key={s.id}
+                    className={`scope-tab ${scope === s.id ? 'active' : ''}`}
+                    onClick={() => setScope(s.id)}>
+              {s.label}
+            </button>
+          ))}
+        </div>
+        <div className="search-main-row">
+          <Search size={14} />
+          <input autoFocus value={query} placeholder={t('搜索文件…')}
+                 onChange={(e) => setQuery(e.target.value)}
+                 onKeyDown={(e) => {
+                   if (e.key === 'Enter') runSearch();
+                   if (e.key === 'Escape') onClose();
+                 }} />
+          <label className="file-mask-label">
+            <span>{t('文件筛选')}</span>
+            <input value={fileMask}
+                   onChange={(e) => setFileMask(e.target.value)}
+                   placeholder="*.md" />
+          </label>
+          <span className="search-scope">
+            {loading ? t('搜索中…') : t('{n} 个匹配项',{n:filteredResults.length})}
+          </span>
+          <button className="icon-btn" title={t('关闭')} onClick={onClose}><X size={15} /></button>
+        </div>
+      </div>
+      <div className="search-results">
+        {filteredResults.map((r, i) => (
+          <div key={i} className="search-result-item"
+               onClick={() => { onOpenFile(r.path, r.name); onClose(); }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {fileIconFor(r.name)}
+              <span>{r.name}</span>
+              <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 11 }}>
+                {t('{n} 个匹配项',{n:r.matches})}
+              </span>
+            </div>
+            <div className="path">{r.path}</div>
+          </div>
+        ))}
+        {!loading && filteredResults.length === 0 && query && (
+          <div style={{ padding: '12px 10px', color: 'var(--text-muted)', fontSize: 13 }}>
+            {t('没有找到匹配的文件。')}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')).render(<App />);

@@ -22,9 +22,14 @@ Run `npm run test:preferences` to check the languages, themes, tour, editor stat
 
 ## Packaging
 
+For all four desktop targets, run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) on `main`. It builds Windows x64/ARM64 and macOS Intel/Apple Silicon in parallel. Release drafts are optional and require manual publication. [GitHub Actions 打包与发布指南](.github/RELEASE.zh-CN.md)
+
 ```sh
-npm run dist:win   # Windows x64
-npm run dist:mac   # macOS x86 + arm64
+npm run dist:win              # Windows x64
+npm run dist:win -- --arm64   # Windows ARM64
+npm run dist:mac              # macOS x64 + arm64, on macOS
+npm run dist:mac -- --x64     # Intel only
+npm run dist:mac -- --arm64   # Apple Silicon only
 ```
 
 ## Documents

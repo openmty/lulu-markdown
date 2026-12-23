@@ -16,6 +16,7 @@ files:
   - '!icons/**'
   - '!*.log'
   - '!.git/**'
+  - '!.github/**'
 
 extraResources:
   - from: build-output/renderer
@@ -28,13 +29,8 @@ extraResources:
 win:
   icon: icons/icon.ico
   target:
-    - target: nsis
-      arch:
-        - x64
-    - target: portable
-      arch:
-        - x64
-  artifactName: ${productName}-${version}-win-x64-${platform}.${ext}
+    - nsis
+    - portable
   forceCodeSigning: false
 
 nsis:
@@ -47,10 +43,10 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Lulu MD
   # Explorer can retain the old NSIS icon for the previous -setup.exe name.
-  artifactName: ${productName}-${version}-win-x64-installer.${ext}
+  artifactName: ${productName}-${version}-win-${arch}-installer.${ext}
 
 portable:
-  artifactName: ${productName}-${version}-win-x64-portable.${ext}
+  artifactName: ${productName}-${version}-win-${arch}-portable.${ext}
 
 mac:
   icon: icons/icon.icns
@@ -59,14 +55,8 @@ mac:
   gatekeeperAssess: false
   hardenedRuntime: false
   target:
-    - target: dmg
-      arch:
-        - x64
-        - arm64
-    - target: zip
-      arch:
-        - x64
-        - arm64
+    - dmg
+    - zip
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
 
 dmg:

@@ -1,9 +1,8 @@
 /**
  * Ensures the Electron runtime binary is present in node_modules/electron/dist.
  *
- * The offline zip at ../electron-offline/electron-v45.1.0-win32-x64.zip is
- * extracted here when the npm install left dist/ empty (ELECTRON_SKIP_BINARY_DOWNLOAD=1
- * is common in offline environments).
+ * If the runtime is missing, prefer a matching archive in ../electron-offline/
+ * and fall back to the Electron package's own installer.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -28,12 +27,13 @@ if (fs.existsSync(binary)) {
   process.exit(0);
 }
 
-// Try the offline zip first.
+// Only extract a runtime matching the installed version and host CPU.
+const { version } = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8'));
 const offlineZip = path.resolve(
   root,
   '..',
   'electron-offline',
-  `electron-v45.1.0-${process.platform === 'win32' ? 'win32-x64' : process.platform === 'darwin' ? (process.arch === 'arm64' ? 'darwin-arm64' : 'darwin-x64') : 'linux-x64'}.zip`,
+  `electron-v${version}-${process.platform}-${process.arch}.zip`,
 );
 
 if (fs.existsSync(offlineZip)) {

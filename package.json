@@ -1,7 +1,7 @@
 {
   "name": "lulu-markdown-editor",
   "productName": "Lulu MD",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Lulu MD - a fast, stable desktop Markdown/MDX editor built on Electron + React + the TinaCMS Markdown editor component.",
   "author": "lulu",
@@ -21,6 +21,8 @@
     "smoke": "node scripts/smoke.mjs",
     "test:export": "npm run build:app && electron scripts/test-export.mjs",
     "test:toolbar": "npm run build:app && electron scripts/test-toolbar.mjs",
+    "test:search": "npm run build:app && electron scripts/test-search.mjs",
+    "test:open-files": "npm run build:app && electron scripts/test-open-files.mjs",
     "test:preferences": "npm run build:app && electron scripts/test-preferences.mjs",
     "dist": "node scripts/dist.mjs",
     "dist:win": "node scripts/dist.mjs --win",

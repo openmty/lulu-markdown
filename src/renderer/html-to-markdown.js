@@ -201,7 +201,9 @@ export function serialize(host, visit) {
       offset += before.replace(/\r\n?/g,'\n').length;
       const text = body.replace(/\r\n?/g,'\n');
       visit(node, text, offset);
-      offset += text.length + separator.replace(/\r\n?/g,'\n').length;
+      // A Windows CRLF can straddle the body/spacing boundary. Count it
+      // only once when mapping a search hit to the next rendered block.
+      offset += (body + separator).replace(/\r\n?/g,'\n').length;
     }
     return before + body + separator;
   }).join('');

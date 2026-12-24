@@ -34,6 +34,7 @@ win:
   forceCodeSigning: false
 
 nsis:
+  include: build/markdown-open-with.nsh
   installerIcon: icons/icon.ico
   uninstallerIcon: icons/icon.ico
   oneClick: false
@@ -50,6 +51,11 @@ portable:
 
 mac:
   icon: icons/icon.icns
+  fileAssociations:
+    - ext: [md, mdx, markdown]
+      name: Markdown
+      role: Editor
+      rank: Alternate
   category: public.app-category.productivity
   identity: '-'
   gatekeeperAssess: false

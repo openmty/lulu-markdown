@@ -17,8 +17,6 @@ dialog, .insert-dialog input, .formula-dialog textarea, .search-input-row input,
 .toast { color:var(--panel); }
 .toast.error { background:#ac283f; color:white; }
 .toast.success { background:#137146; color:white; }
-.search-main-row > input { min-width:90px; }
-.search-scope,.scope-tab { white-space:nowrap; }
 .format-group select { width:72px; }
 .app-shell .sidebar { max-width: min(60vw, 600px); }
 .document-actions { display:flex; align-items:center; gap:4px; }

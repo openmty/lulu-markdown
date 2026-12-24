@@ -39,17 +39,17 @@ export function useTreeTransfers({dirCache, refreshDir, expand, onPathChange, sh
     return '';
   }
 
-  function rebase(oldPath, newPath) {
+  function rebase(oldPath, newPath, moved = false) {
     const item = clipboard.current;
     if (item && inside(item.path,oldPath)) {
       const path = newPath + item.path.slice(oldPath.length);
       const i = path.lastIndexOf('/');
-      clipboard.current = {...item, path, parent:path.slice(0,i), name:path.slice(i+1)};
+      clipboard.current = {...item, path, parent:path.slice(0,i), name:path.slice(i+1), temporary:item.temporary && !moved};
     }
-    onPathChange(oldPath, newPath);
+    onPathChange(oldPath, newPath, moved);
   }
 
-  async function transfer(source, dir, move) {
+  async function transfer(source, dir, move, temporaryTarget = false) {
     if (!source) return show(t('剪贴板为空'), 'error');
     const problem = blocked(source,dir);
     if (problem) return show(problem, 'error');
@@ -58,17 +58,19 @@ export function useTreeTransfers({dirCache, refreshDir, expand, onPathChange, sh
     try {
       const result = move ? await window.lulu.fsMove(source.path, target) : await window.lulu.fsCopy(source.path, target);
       if (!result.ok) return show(failure + ' · ' + result.error, 'error');
-      if (move) rebase(source.path,target);
-      expand(dir);
-      await Promise.all([refreshDir(dir), move && refreshDir(source.parent)]);
-      setArrival({path:target});
+      if (move) rebase(source.path,target,true);
+      const listed = !temporaryTarget || !!dirCache[dir];
+      if (listed) expand(dir);
+      await Promise.all([listed && refreshDir(dir),
+        move && (!source.temporary || dirCache[source.parent]) && refreshDir(source.parent)]);
+      if (listed) setArrival({path:target});
       show(t(move ? '已移动「{name}」' : '已粘贴「{name}」',{name:source.name}), 'success');
     } catch (err) {
       show(failure + ' · ' + err.message, 'error');
     }
   }
 
-  const paste = dir => transfer(clipboard.current,dir,false);
+  const paste = (dir,temporary) => transfer(clipboard.current,dir,false,temporary);
 
   function rowProps(item) {
     const {path, parent, isDir} = item;
@@ -105,7 +107,7 @@ export function useTreeTransfers({dirCache, refreshDir, expand, onPathChange, sh
         } else if (e.ctrlKey || e.metaKey) {
           const key = e.key.toLowerCase();
           if (key === 'c' && parent) { e.preventDefault(); copy(item); }
-          if (key === 'v') { e.preventDefault(); paste(pasteDir); }
+          if (key === 'v') { e.preventDefault(); paste(pasteDir,item.temporary); }
         }
       },
       onDragStart(e) {

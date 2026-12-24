@@ -1,9 +1,20 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('lulu', {
+  chooseMarkdown: () => ipcRenderer.invoke('lulu:choose-markdown'),
+  pathForFile: file => webUtils.getPathForFile(file),
+  onOpenFiles: callback => {
+    const listener = (_event, paths) => callback(paths);
+    ipcRenderer.on('lulu:open-files', listener);
+    ipcRenderer.send('lulu:open-files-ready');
+    return () => ipcRenderer.removeListener('lulu:open-files', listener);
+  },
+
   // Workspaces
   workspaceAdd: (knownRoots) => ipcRenderer.invoke('lulu:workspace-add', knownRoots),
   workspaceList: () => ipcRenderer.invoke('lulu:workspace-list'),
+  workspaceDrop: paths => ipcRenderer.invoke('lulu:workspace-drop', paths),
+  showInFolder: target => ipcRenderer.invoke('lulu:show-in-folder', target),
   workspaceRename: (rootPath, name) => ipcRenderer.invoke('lulu:workspace-rename', rootPath, name),
   workspaceRemove: (rootPath) => ipcRenderer.invoke('lulu:workspace-remove', rootPath),
 
@@ -22,6 +33,8 @@ contextBridge.exposeInMainWorld('lulu', {
 
   // Search
   search: (params) => ipcRenderer.invoke('lulu:search-run', params),
+  cancelSearch: () => ipcRenderer.send('lulu:search-cancel'),
+  chooseSearchFolder: () => ipcRenderer.invoke('lulu:search-folder'),
 
   // Export
   exportDocument: (params) => ipcRenderer.invoke('lulu:export-run', params),

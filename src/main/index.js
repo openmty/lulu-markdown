@@ -5,6 +5,7 @@ import { registerExportHandlers } from './export.js';
 import { registerFileTreeHandlers } from './file-tree.js';
 import { registerSearchHandlers } from './search.js';
 import { registerWorkspaceHandlers } from './workspaces.js';
+import { registerOpenFiles } from './open-files.js';
 
 // Electron exposes a CJS module; destructuring the default import is the
 // portable way to reach every API from an ESM main process file.
@@ -112,6 +113,7 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{role:'appMenu'}] : []),
     {label:t('文件'), submenu:[
+      action('打开文件','open-file','CmdOrCtrl+O'),
       action('添加工作区','workspace','CmdOrCtrl+Shift+O'), separator,
       action('保存','save','CmdOrCtrl+S'), action('另存为','save-as','CmdOrCtrl+Shift+S'),
       separator, action('设置','appearance','CmdOrCtrl+,'), role('quit','退出'),
@@ -134,12 +136,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+  registerOpenFiles(() => mainWindow);
 
   void app.whenReady().then(async () => {
     app.setAppUserModelId('com.lulu.md');
@@ -147,9 +144,9 @@ if (!gotLock) {
     if (process.platform === 'darwin' && !isPackaged) {
       app.dock.setIcon(path.join(ICON_DIR, 'icon@2x.png'));
     }
-    await registerWorkspaceHandlers({ getWindow: () => mainWindow });
+    const getWorkspaces = await registerWorkspaceHandlers({ getWindow: () => mainWindow });
     registerFileTreeHandlers({ getWindow: () => mainWindow });
-    registerSearchHandlers({ getWindow: () => mainWindow });
+    registerSearchHandlers({ getWindow: () => mainWindow, getWorkspaces });
     registerExportHandlers({ getWindow: () => mainWindow });
     registerCloseGuardIpc();
     registerMenuDismissIpc();

@@ -2,7 +2,9 @@ import './settings.css';
 import { t } from '../shared/i18n.js';
 import { applyPreferences, loadPreferences, savePreferences } from './preferences.js';
 import { SettingsDialog, Tour } from './settings.js';
+import { SearchOverlay } from './search.js';
 import { useTreeTransfers } from './tree-transfers.js';
+import { closedTemporaryFile, fileTab, normalizedPath, pathKey, treeParent, useTemporaryFiles, useTemporarySession } from './temporary-files.js';
 import { TreeNameDialog } from './tree-name-dialog.js';
 import { ImageResizer } from './image-resizer.js';
 import { FormulaDialog } from './formula-editor.js';
@@ -20,8 +22,10 @@ import {
   Code,
   Copy,
   File,
+  FileInput,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   Image,
   Pencil,
@@ -56,7 +60,9 @@ if (typeof document !== 'undefined') {
 // Close open node menus when the tree scrolls so fixed-positioned menus
 // never detach from their anchor row.
 if (typeof document !== 'undefined') {
-  const onTreeScroll = () => closeOpenMenus();
+  const onTreeScroll = event => {
+    if (event.target.closest?.('.workspace-tree')) closeOpenMenus();
+  };
   document.addEventListener('scroll', onTreeScroll, true);
 }
 if (typeof window !== 'undefined') {
@@ -97,7 +103,7 @@ function fileIconFor(name) {
 function menuPosStyle(anchorEl, extra) {
   const r = anchorEl.getBoundingClientRect();
   const estW = 170;
-  const estH = 240;
+  const estH = 280;
   // Open just below the anchor element, right-aligned with it so the menu
   // hugs the dots button. Clamp to the viewport on both axes.
   let left = r.right - estW;
@@ -107,20 +113,28 @@ function menuPosStyle(anchorEl, extra) {
   if (top + estH > window.innerHeight - 8) top = Math.max(8, r.top - estH - 4);
   return { position: 'fixed', left, top, zIndex: 200, ...extra };
 }
-function directoryActions(dir, onName, rename) {
+function locationAction(target,show) {
+  return {label:t('打开所在位置'),icon:<FolderOpen size={13}/>,run:async () => {
+    const result = await api.showInFolder(target).catch(error => ({error:error.message}));
+    if (!result.ok) show(t('无法打开所在位置') + ' · ' + (result.error || target),'error');
+  }};
+}
+
+function directoryActions(dir, onName, rename, show) {
   return [
     { label:t('新建文件'), icon:<FileText size={13} />, run:() => onName({ type:'file', dir }) },
     { label:t('新建目录'), icon:<FolderPlus size={13} />, run:() => onName({ type:'directory', dir }) },
     { label:t('重命名'), icon:<Pencil size={13} />, run:rename },
+    locationAction(dir,show),
   ];
 }
 
-function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpenFile, onDirToggle, onRefresh, show, transfers, registerMenu }) {
+function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpenFile, onDirToggle, onRefresh, show, transfers, registerMenu, onClose, active, onDeleted }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const isFile = !isDir;
-  const item = { name:node.name, path:nodePath, parent, isDir };
+  const item = { name:node.name, path:nodePath, parent, isDir, temporary:node.temporary };
   const doCopy = () => transfers.copy(item);
-  const doPaste = () => transfers.paste(isDir ? nodePath : parent);
+  const doPaste = () => transfers.paste(isDir ? nodePath : parent,node.temporary);
   const doRename = () => onName({ type:'rename', path:nodePath, name:node.name, refresh:onRefresh });
   const doDelete = async () => {
     const message = isFile
@@ -128,19 +142,21 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
       : t('删除目录“{name}”及其全部内容？此操作不可撤销。', {name:node.name});
     if (!window.confirm(message)) return;
     const result = await api.fsDelete(nodePath);
-    if (result.ok) { show(t('已删除'), 'success'); onRefresh(); }
+    if (result.ok) { onDeleted(nodePath); show(t('已删除'), 'success'); onRefresh(); }
     else show(t('删除失败') + ' · ' + result.error, 'error');
   };
 
   const menuItems = isFile
     ? [
+        ...(onClose ? [{ label:t('从临时列表移除'), icon:<X size={13} />, run:onClose }] : []),
         { label: t('重命名'), icon: <File size={13} />, run: doRename },
         { label: t('复制'), icon: <Copy size={13} />, run: doCopy },
         { label: t('粘贴'), icon: <ClipboardPaste size={13} />, run: doPaste },
+        locationAction(nodePath,show),
         { label: t('删除文件'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
       ]
     : [
-        ...directoryActions(nodePath, onName, doRename),
+        ...directoryActions(nodePath, onName, doRename, show),
         { label: t('复制'), icon: <Copy size={13} />, run: doCopy },
         { label: t('粘贴'), icon: <ClipboardPaste size={13} />, run: doPaste },
         { label: t('删除目录'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
@@ -154,7 +170,8 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
   return (
     <div style={{ position: 'relative' }}>
       <div
-        className={`tree-item ${isFile ? 'file-node' : 'dir-node'}`}
+        className={'tree-item ' + (isFile ? 'file-node' : 'dir-node') + (active ? ' active' : '')}
+        aria-current={active ? 'true' : undefined}
         aria-expanded={isDir ? expanded : undefined}
         {...transfers.rowProps(item)}
         onClick={() => {
@@ -166,7 +183,7 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
         <span className="file-icon">
           {isDir ? <Folder size={14} /> : fileIconFor(node.name)}
         </span>
-        <span className="tree-name" title={node.name}>{node.name}</span>
+        <span className="tree-name" title={node.temporary ? node.path : node.name}>{node.name}</span>
         <button className="tree-dots" title={t('更多操作')}
                   ref={dotsRef}
                   onClick={(e) => {
@@ -202,18 +219,17 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
   );
 }
 
-function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspaceName, onPathChange, show, flashWs, onFlashDone }) {
+function WorkspacePanel({ workspaces, temporaryFiles, activeTabId, onRemoveTemporary, onDeleted, onOpenFile, onRemoveWorkspace, onWorkspaceName, onPathChange, show, folderTargets, onLocated }) {
   const [expanded, setExpanded] = useState({});
   const [dirCache, setDirCache] = useState({});
   const [wsMenuOpen, setWsMenuOpen] = useState(null);
   const [naming, setNaming] = useState(null);
   const requests = useRef(new Map());
   const wsDotsRefs = React.useRef({});
-  React.useEffect(() => {
-    if (!flashWs) return undefined;
-    const t = setTimeout(() => onFlashDone && onFlashDone(), 900);
-    return () => clearTimeout(t);
-  }, [flashWs, onFlashDone]);
+  const temporaryList = useRef(null);
+  React.useLayoutEffect(() => {
+    temporaryList.current?.querySelector('.active')?.scrollIntoView({block:'nearest'});
+  },[activeTabId,temporaryFiles.length]);
 
   // One closer at a time: when a node's menu opens it replaces the current
   // closer; when it closes it clears itself. The global pointerdown handler
@@ -235,9 +251,33 @@ function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspace
     for (const ws of workspaces) refreshDir(ws.rootPath);
   }, [workspaces, refreshDir]);
 
+  // The tree loads lazily. Expand and reload the whole chain, then wait for
+  // React to commit the actual destination row before scrolling to it.
+  useEffect(() => {
+    if (!folderTargets.length) return;
+    const next = {};
+    for (const chain of folderTargets) {
+      for (const dir of chain) next[dir] = true;
+    }
+    setExpanded(prev => ({...prev,...next}));
+    for (const dir of Object.keys(next)) refreshDir(dir);
+  },[folderTargets,refreshDir]);
+
+  React.useLayoutEffect(() => {
+    if (!folderTargets.length) return;
+    const target = folderTargets.at(-1).at(-1);
+    const row = document.querySelector('[data-tree-path="' + CSS.escape(target) + '"][aria-expanded="true"]');
+    if (!row) return;
+    row.scrollIntoView({block:'center',inline:'nearest'});
+    row.focus({preventScroll:true});
+    row.animate([{backgroundColor:'var(--accent-soft)',boxShadow:'inset 0 0 0 2px var(--accent)'},
+      {backgroundColor:'transparent',boxShadow:'none'}], {duration:1500});
+    onLocated();
+  },[folderTargets,expanded,dirCache,onLocated]);
+
   const expand = path => setExpanded(prev => ({...prev, [path]:true}));
-  function moveBranch(from, to) {
-    onPathChange(from, to);
+  function moveBranch(from, to, moved) {
+    onPathChange(from, to, moved);
     // Keep an expanded subtree readable at its new path. Do not leave stale
     // listings for the next folder created under the old name.
     const affected = key => key === from || key.startsWith(from + '/');
@@ -316,6 +356,7 @@ function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspace
                   onDirToggle={() => toggleDir(childPath, childExpanded)}
                   onOpenFile={onOpenFile}
                   onRefresh={refreshWs}
+                  onDeleted={onDeleted}
                   show={show}
                   parent={dirPath}
                   transfers={transfers}
@@ -331,6 +372,7 @@ function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspace
                   onName={setNaming}
                   onOpenFile={onOpenFile}
                   onRefresh={refreshWs}
+                  onDeleted={onDeleted}
                   show={show}
                   parent={dirPath}
                   transfers={transfers}
@@ -343,7 +385,19 @@ function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspace
   return (
     <div className="workspace-panel">
       <div className="workspace-tree" style={{ flex: 1, overflow: 'auto', padding: 8 }}>
-        {workspaces.length === 0 && (
+        {temporaryFiles.length > 0 && (
+          <div className="temporary-files" role="group" aria-label={t('临时文件')} ref={temporaryList}>
+            {temporaryFiles.map(tab => {
+              const parent = treeParent(tab.path,workspaces);
+              return <TreeNode key={tab.id} node={tab} path={parent + '/' + tab.name} parent={parent}
+                active={tab.id === activeTabId} onClose={() => onRemoveTemporary(tab.id)}
+                onName={setNaming} onOpenFile={onOpenFile} onDeleted={onDeleted}
+                onRefresh={() => dirCache[parent] && refreshDir(parent)}
+                show={show} transfers={transfers} registerMenu={registerMenu} />;
+            })}
+          </div>
+        )}
+        {!workspaces.length && !temporaryFiles.length && (
           <div style={{ padding: '14px 8px', color: 'var(--text-muted)', fontSize: 13 }}>
             {t('点击上方的 + 添加工作区。')}
           </div>
@@ -353,7 +407,7 @@ function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspace
           const isExpanded = expanded[key] !== false;
           return (
             <div key={ws.rootPath} style={{ marginBottom: 6 }}>
-              <div className={`workspace-root${flashWs === ws.rootPath ? ' ws-flash' : ''}`}
+              <div className="workspace-root"
                    {...transfers.rowProps({name:ws.name,path:key,isDir:true})}
                    aria-expanded={isExpanded}
                    onClick={() => toggleDir(key, isExpanded)}
@@ -382,7 +436,7 @@ function WorkspacePanel({ workspaces, onOpenFile, onRemoveWorkspace, onWorkspace
                         style={wsMenuOpen === ws.rootPath && wsDotsRefs.current[ws.rootPath]
                           ? menuPosStyle(wsDotsRefs.current[ws.rootPath])
                           : { display: 'none' }}>
-                    {directoryActions(key, setNaming, () => setNaming({type:'workspace', dir:key, name:ws.name})).map(item => (
+                    {directoryActions(key, setNaming, () => setNaming({type:'workspace', dir:key, name:ws.name}), show).map(item => (
                       <button className="node-menu-item" key={item.label} onClick={() => { closeOpenMenus(); item.run(); }}>
                         {item.icon} {item.label}
                       </button>
@@ -585,7 +639,9 @@ function App() {
   const [page, setPage] = useState(initialPreferences.toured ? null : 'tour');
   const closePage = () => setPage(null);
   const [workspaces, setWorkspaces] = useState([]);
-  const [openTabs, setOpenTabs] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const openTabs = useMemo(() => documents.filter(item => !item.closed), [documents]);
+  const temporaryFiles = useMemo(() => documents.filter(item => item.temporary), [documents]);
   const [activeTabId, setActiveTabId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -610,12 +666,21 @@ function App() {
   const [diagram, setDiagram] = useState(null);
   const [formula, setFormula] = useState(null);
   const [warning, setWarning] = useState(null);
+  const reveal = useCallback((handle, pending) => {
+    handle.reveal(pending.range);
+    // Link targets, Mermaid source and Markdown delimiters can be invisible
+    // in the visual editor. Only switch views when the hit isn't selectable.
+    if (pending.match && !handle.view && window.getSelection()?.toString() !== pending.match) {
+      pendingSelection.current = pending;
+      setViewMode('code');
+    }
+  }, []);
   const onReady = useCallback(handle => {
     editorRef.current = handle;
     const pending = pendingSelection.current;
     pendingSelection.current = null;
-    if (pending?.tab === activeTabId && pending.range) handle.reveal(pending.range);
-  }, [activeTabId]);
+    if (pending?.tab === activeTabId && pending.range) reveal(handle,pending);
+  }, [activeTabId,reveal]);
   function toggleView() {
     pendingSelection.current = {tab:activeTabId, range:editorRef.current?.selection()};
     setViewMode(mode => mode === 'preview' ? 'code' : 'preview');
@@ -626,7 +691,24 @@ function App() {
     const images = warning?.tab === activeTabId ? warning.images : [];
     editorRef.current?.markMissing?.(images.map(item => item.line), images[warning?.index]);
   }, [warning, viewMode, activeTabId]);
-  const [flashWs, setFlashWs] = useState(null);
+  const [folderTargets, setFolderTargets] = useState([]);
+  const onLocated = useCallback(() => setFolderTargets([]),[]);
+  const locateFolders = useCallback(targets => {
+    if (!targets.length) return;
+    setSidebarOpen(true);
+    setWorkspaces(previous => {
+      const next = [...previous];
+      for (const {rootPath,name} of targets) {
+        if (!next.some(ws => pathKey(ws.rootPath) === pathKey(rootPath))) next.push({name,rootPath});
+      }
+      return next.length === previous.length ? previous : next;
+    });
+    setFolderTargets(targets.map(({rootPath,segments = []}) => {
+      const chain = [rootPath];
+      for (const segment of segments) chain.push(chain.at(-1) + '/' + segment);
+      return chain;
+    }));
+  },[]);
 
   useEffect(() => {
     api.workspaceList().then((list) => {
@@ -642,18 +724,12 @@ function App() {
   const addWorkspace = useCallback(async () => {
     const result = await api.workspaceAdd(workspaces.map((w) => w.rootPath));
     if (result.ok) {
-      if (result.duplicate) {
-        // The folder is already a workspace: flash that row to tell the
-        // user it was already added rather than creating a duplicate.
-        setFlashWs(result.rootPath);
-        show(t('该工作区已经添加过了'), 'info');
-        return;
-      }
-      setWorkspaces((prev) => [...prev, { name: result.name, rootPath: result.rootPath }]);
+      locateFolders([result]);
+      if (result.duplicate) show(t('该工作区已经添加过了'), 'info');
     } else if (!result.canceled) {
       show(t('添加工作区失败') + ' · ' + result.error, 'error');
     }
-  }, [show, workspaces]);
+  }, [show, workspaces, locateFolders]);
 
   const removeWorkspace = useCallback(async (rootPath) => {
     const result = await api.workspaceRemove(rootPath);
@@ -665,25 +741,54 @@ function App() {
     setWorkspaces(prev => prev.map(ws => ws.rootPath === rootPath ? {...ws, name} : ws));
   }
 
-  function onPathChange(oldPath, newPath) {
-    const from = oldPath.replace(/\\/g, '/');
-    setOpenTabs(prev => prev.map(tab => {
-      const current = tab.path.replace(/\\/g, '/');
-      if (current !== from && !current.startsWith(from + '/')) return tab;
-      const path = newPath + current.slice(from.length);
-      return {...tab, path, name:path.split(/[\\/]/).pop()};
-    }));
+  function onPathChange(oldPath, newPath, moved) {
+    const from = pathKey(oldPath);
+    setDocuments(prev => prev.map(tab => {
+      const current = normalizedPath(tab.path);
+      if (pathKey(current) !== from && !pathKey(current).startsWith(from + '/')) return tab;
+      const path = newPath + current.slice(normalizedPath(oldPath).length);
+      return {...tab, path, name:path.split(/[\\/]/).pop(), temporary:tab.temporary && !moved};
+    }).filter(item => !item.closed || item.temporary));
   }
 
   const requestId = useRef(0);
+  const restoreFiles = useCallback((files,active) => {
+    setDocuments(prev => {
+      const existing = new Set(prev.map(tab => pathKey(tab.path)));
+      const restored = new Set(files.map(tab => pathKey(tab.path)));
+      return [...files.filter(tab => !existing.has(pathKey(tab.path))),
+        ...prev.map(tab => restored.has(pathKey(tab.path)) ? {...tab,temporary:true} : tab)];
+    });
+    if (!requestId.current && active) {
+      setActiveTabId(active.id);
+      setEditorContent(active.content);
+    }
+  },[]);
+  const restoring = useTemporarySession(temporaryFiles,activeTabId,restoreFiles,show);
   const [opening, setOpening] = useState('');
-  const openFile = useCallback(async (filePath, name) => {
+  const openFile = useCallback(async (filePath, name, hit, temporary = false) => {
     const id = ++requestId.current;
+    function locate(tab) {
+      if (!hit) return;
+      const {from,to,text} = hit;
+      if (tab.content.replace(/\r\n?/g,'\n').slice(from,to) !== text) {
+        show(t('文件内容已变化，请重新搜索。'), 'info');
+        return;
+      }
+      const pending = {tab:tab.id, range:{from,to}, match:text};
+      if (tab.id === activeTabId && editorRef.current) reveal(editorRef.current,pending);
+      else pendingSelection.current = pending;
+    }
     setOpening('');
-    const existing = openTabs.find(t => t.path.replace(/\\/g, '/') === filePath.replace(/\\/g, '/'));
-    if (existing) {
+    const key = pathKey(filePath);
+    const existing = documents.find(tab => pathKey(tab.path) === key);
+    if (existing && !existing.closed) {
+      if (temporary && !existing.temporary) {
+        setDocuments(prev => prev.map(tab => tab.id === existing.id ? {...tab,temporary:true} : tab));
+      }
       setActiveTabId(existing.id);
       setEditorContent(existing.content);
+      locate(existing);
       return;
     }
     setOpening(name);
@@ -694,29 +799,33 @@ function App() {
       show(t('无法打开 {name}', {name}) + ' · ' + result.error, 'error');
       return;
     }
-    const tabId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const tab = { id: tabId, path: filePath, name, content: result.text, savedContent: result.text, dirty: false };
-    setOpenTabs((prev) => [...prev, tab]);
-    setActiveTabId(tabId);
+    const tab = fileTab(existing?.path ?? filePath,name,result.text,temporary || !!existing?.temporary,existing?.id);
+    setDocuments(prev => existing ? prev.map(item => item.id === existing.id ? tab : item) : [...prev,tab]);
+    setActiveTabId(tab.id);
     setEditorContent(result.text);
-  }, [openTabs, show]);
+    locate(tab);
+  }, [documents, activeTabId, reveal, show]);
 
-  const closeTab = useCallback((tabId) => {
-    setOpenTabs((prev) => {
-      const next = prev.filter((t) => t.id !== tabId);
-      if (activeTabId === tabId) {
-        if (next.length > 0) {
-          const last = next[next.length - 1];
-          setActiveTabId(last.id);
-          setEditorContent(last.content);
-        } else {
-          setActiveTabId(null);
-          setEditorContent('');
-        }
-      }
-      return next;
-    });
-  }, [activeTabId]);
+  function applyClose(next) {
+    setDocuments(next);
+    if (!activeTabId || next.some(tab => !tab.closed && tab.id === activeTabId)) return;
+    const last = next.findLast(tab => !tab.closed);
+    setActiveTabId(last?.id ?? null);
+    setEditorContent(last?.content ?? '');
+  }
+  function closeTab(tabId, {removeFromList = false} = {}) {
+    const tab = documents.find(item => item.id === tabId);
+    if (!tab) return;
+    if (tab.temporary && tab.dirty && !window.confirm(t('“{name}”有未保存的更改，确定放弃更改并关闭？',{name:tab.name}))) return;
+    applyClose(tab.temporary && !removeFromList
+      ? documents.map(item => item === tab ? closedTemporaryFile(tab) : item)
+      : documents.filter(item => item !== tab));
+  }
+  function onDeleted(file) {
+    const key = pathKey(file);
+    const next = documents.filter(tab => !tab.temporary || (pathKey(tab.path) !== key && !pathKey(tab.path).startsWith(key + '/')));
+    if (next.length !== documents.length) applyClose(next);
+  }
 
   const selectTab = useCallback((tabId) => {
     requestId.current++;
@@ -730,7 +839,7 @@ function App() {
   const updateContent = useCallback((value) => {
     setWarning(null);
     setEditorContent(value);
-    setOpenTabs((prev) =>
+    setDocuments((prev) =>
       prev.map((t) => t.id === activeTabId ? { ...t, content: value, dirty: value !== t.savedContent } : t),
     );
   }, [activeTabId]);
@@ -738,10 +847,9 @@ function App() {
   const activeTab = openTabs.find((t) => t.id === activeTabId) || null;
   const workspacePath = useMemo(() => {
     if (!activeTab) return;
-    const normalize = path => path.replace(/\\/g, '/').replace(/\/$/, '');
-    const source = normalize(activeTab.path);
+    const source = pathKey(activeTab.path);
     return workspaces.map(w => w.rootPath)
-      .filter(root => source.startsWith(normalize(root) + '/'))
+      .filter(root => source.startsWith(pathKey(root).replace(/\/$/, '') + '/'))
       .sort((a, b) => b.length - a.length)[0];
   }, [activeTab?.path, workspaces]);
 
@@ -749,7 +857,7 @@ function App() {
     if (!activeTab) return;
     const result = await api.fsWriteFile(activeTab.path, activeTab.content);
     if (result.ok) {
-      setOpenTabs((prev) =>
+      setDocuments((prev) =>
         prev.map((t) => t.id === activeTab.id ? { ...t, savedContent: activeTab.content, dirty: t.content !== activeTab.content } : t),
       );
       show(t('已保存'), 'success');
@@ -763,13 +871,12 @@ function App() {
     const result = await api.fsSaveAs(activeTab.content);
     if (result.ok) {
       const name = result.path.split(/[\\/]/).pop();
-      setOpenTabs((prev) =>
-        prev.map((t) =>
-          t.id === activeTab.id
-            ? { ...t, path: result.path, name, savedContent: t.content, dirty: false }
-            : t,
-        ),
-      );
+      setDocuments(prev => {
+        const target = prev.find(t => t.closed && pathKey(t.path) === pathKey(result.path));
+        return prev.filter(t => t !== target).map(t => t.id === activeTab.id
+          ? { ...t, path:result.path, name, temporary:t.temporary || !!target, savedContent:t.content, dirty:false }
+          : t);
+      });
       show(t('已另存为 {name}',{name}), 'success');
     } else if (!result.canceled) {
       show(t('另存为失败') + ' · ' + (result.error || t('未知错误')), 'error');
@@ -778,9 +885,21 @@ function App() {
 
   // Close guard: main intercepts window close when tabs are dirty.
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
+  const [insert, setInsert] = useState(null);
+  const [exportProgress, setExportProgress] = useState(null);
+  const exporting = useRef(false);
+  const prepareFiles = useCallback(() => {
+    setSidebarOpen(true);
+    setSearchOpen(false);
+    setPage(null);
+  },[]);
+  const {chooseFiles,dragging} = useTemporaryFiles({
+    openFile, show, prepare:prepareFiles, locateFolders,
+    blocked:!!(restoring || insert || diagram || formula || closeGuardOpen || exportProgress),
+  });
 
   useEffect(() => {
-    api.onWindowClosing(() => { setPage(null); setCloseGuardOpen(true); });
+    api.onWindowClosing(() => { setSearchOpen(false); setPage(null); setCloseGuardOpen(true); });
   }, []);
 
   // Keep main informed of dirty tab count for the close guard.
@@ -797,7 +916,7 @@ function App() {
       if (!tab.dirty) continue;
       const result = await api.fsWriteFile(tab.path, tab.content);
       if (result.ok) {
-        setOpenTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, savedContent: t.content, dirty: false } : t));
+        setDocuments((prev) => prev.map((t) => t.id === tab.id ? { ...t, savedContent: t.content, dirty: false } : t));
       } else {
         failed += 1;
       }
@@ -818,15 +937,13 @@ function App() {
         setSearchOpen(false);
         setPage(action);
       } else if (!page) {
+        if (action === 'open-file') chooseFiles();
         if (action === 'workspace') addWorkspace();
         if (action === 'save') saveActive();
         if (action === 'save-as') saveAs();
       }
     });
-  }, [saveActive, saveAs, addWorkspace, page, closeGuardOpen]);
-
-  const [exportProgress, setExportProgress] = useState(null);
-  const exporting = useRef(false);
+  }, [saveActive, saveAs, addWorkspace, chooseFiles, page, closeGuardOpen]);
   const exportDocument = useCallback(async (format, editableMath = false) => {
     if (!activeTab || exporting.current) return;
     exporting.current = true;
@@ -861,7 +978,6 @@ function App() {
     }
   }, [activeTab, workspacePath, show, clearToast]);
 
-  const [insert, setInsert] = useState(null);
   const run = useCallback((kind, data) => {
     if (!activeTab || !editorRef.current || exporting.current) return;
     if (kind === 'link' || kind === 'image') {
@@ -884,8 +1000,15 @@ function App() {
       }
       if (page) return;
       if (mod && event.shiftKey && key === 'o') { event.preventDefault(); addWorkspace(); return; }
+      if (mod && key === 'o') { event.preventDefault(); chooseFiles(); return; }
       if (mod && key === 's') { event.preventDefault(); event.shiftKey ? saveAs() : saveActive(); return; }
-      if (mod && key === 'f') { event.preventDefault(); setSearchOpen(true); return; }
+      if (mod && key === 'f') {
+        event.preventDefault();
+        event.stopPropagation();
+        setSearchOpen(true);
+        document.querySelector('.search-query')?.select();
+        return;
+      }
       if (!event.target.closest('.editor-body')) return;
       const action = shortcut(event);
       if (action) {
@@ -896,18 +1019,12 @@ function App() {
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [saveActive, saveAs, run, insert, diagram, formula, page, closeGuardOpen, addWorkspace]);
+  }, [saveActive, saveAs, run, insert, diagram, formula, page, closeGuardOpen, addWorkspace, chooseFiles]);
 
-  const runSearch = useCallback(async ({ query, scope, fileMask, roots }) => {
-    if (!query || (roots || []).length === 0) return [];
-    const mode = scope === 'directory' ? 'content' : 'filename';
-    const response = await api.search({ query, mode, fileMask, roots });
-    if (response.ok) return response.results;
-    return [];
-  }, []);
-
+  const openLabel = t('打开文件') + (/Mac/.test(navigator.platform) ? ' (⌘O)' : ' (Ctrl+O)');
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      {dragging && <div className="open-drop-overlay"><span><FileInput size={22}/>{t('松开以打开 Markdown 文件或目录')}</span></div>}
       <div className="app-header">
         <button className="icon-btn" title={sidebarOpen ? t('收起侧栏') : t('展开侧栏')}
                 onClick={() => setSidebarOpen((v) => !v)}>
@@ -919,6 +1036,9 @@ function App() {
         </div>
         <button className="icon-btn" data-action="workspace" title={t('添加工作区')} onClick={addWorkspace}>
           <Plus size={16} />
+        </button>
+        <button className="icon-btn" data-action="open-file" title={openLabel} aria-label={t('打开文件')} onClick={chooseFiles}>
+          <FileInput size={16} />
         </button>
         <button className="icon-btn" data-action="search" title={t('搜索')} onClick={() => setSearchOpen((v) => !v)}>
           <Search size={16} />
@@ -962,13 +1082,17 @@ function App() {
             >
               <WorkspacePanel
                 workspaces={workspaces}
+                temporaryFiles={temporaryFiles}
+                activeTabId={activeTabId}
+                onRemoveTemporary={id => closeTab(id,{removeFromList:true})}
+                onDeleted={onDeleted}
                 onOpenFile={openFile}
                 onRemoveWorkspace={removeWorkspace}
                 onWorkspaceName={onWorkspaceName}
                 onPathChange={onPathChange}
                 show={show}
-                flashWs={flashWs}
-                onFlashDone={() => setFlashWs(null)}
+                folderTargets={folderTargets}
+                onLocated={onLocated}
               />
             </div>
             <div
@@ -1065,9 +1189,9 @@ function App() {
                 </div>
               )
             ) : (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            height: '100%', color: 'var(--text-muted)', fontSize: 14 }}>
-                {t('从工作区选择文件，开始编辑。')}
+              <div className="open-empty">
+                <button className="btn" onClick={chooseFiles}><FileInput size={16}/>{openLabel}</button>
+                <span>{t('将 Markdown 文件或目录拖入窗口，或从工作区选择文件。')}</span>
               </div>
             )}
           </div>
@@ -1082,17 +1206,8 @@ function App() {
       {page === 'tour' && <Tour prefs={prefs} change={change} close={closePage}/>}
       {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage}/>}
 
-      {searchOpen && (
-        <>
-          <div className="search-backdrop" onClick={() => setSearchOpen(false)} />
-          <SearchOverlay
-            onSearch={runSearch}
-            onClose={() => setSearchOpen(false)}
-            onOpenFile={openFile}
-            workspaces={workspaces}
-          />
-        </>
-      )}
+      <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)}
+                     onOpenFile={openFile} workspaces={workspaces} documents={documents} tabs={openTabs} activeTab={activeTab} />
 
       {insert && <InsertDialog {...insert} sourcePath={activeTab?.path} onDone={data => {
         setInsert(null);
@@ -1141,107 +1256,6 @@ function App() {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function SearchOverlay({ onSearch, onClose, onOpenFile, workspaces }) {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [scope, setScope] = useState('project');
-  const [fileMask, setFileMask] = useState('*.md');
-
-  // Global Escape handler: closes the search panel even when the input
-  // is not focused (e.g. the user clicked into the results list).
-  useEffect(() => {
-    const handler = (event) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [onClose]);
-
-  const scopes = [
-    { id: 'project', label: t('文件名') },
-    { id: 'directory', label: t('文件内容') },
-    { id: 'scope', label: t('范围') },
-  ];
-
-  const searchRoots = useMemo(() => {
-    if (scope === 'directory') {
-      return workspaces.map((w) => w.rootPath);
-    }
-    return workspaces.map((w) => w.rootPath);
-  }, [workspaces, scope]);
-
-  const runSearch = useCallback(async () => {
-    if (!query.trim()) { setResults([]); return; }
-    setLoading(true);
-    const found = await onSearch({
-      query: query.trim(),
-      scope,
-      fileMask,
-      roots: searchRoots,
-    });
-    setResults(found);
-    setLoading(false);
-  }, [query, onSearch, scope, fileMask, searchRoots]);
-
-  const filteredResults = results;
-
-  return (
-    <div className="search-overlay">
-      <div className="search-input-row">
-        <div className="search-scope-tabs">
-          {scopes.map((s) => (
-            <button key={s.id}
-                    className={`scope-tab ${scope === s.id ? 'active' : ''}`}
-                    onClick={() => setScope(s.id)}>
-              {s.label}
-            </button>
-          ))}
-        </div>
-        <div className="search-main-row">
-          <Search size={14} />
-          <input autoFocus value={query} placeholder={t('搜索文件…')}
-                 onChange={(e) => setQuery(e.target.value)}
-                 onKeyDown={(e) => {
-                   if (e.key === 'Enter') runSearch();
-                   if (e.key === 'Escape') onClose();
-                 }} />
-          <label className="file-mask-label">
-            <span>{t('文件筛选')}</span>
-            <input value={fileMask}
-                   onChange={(e) => setFileMask(e.target.value)}
-                   placeholder="*.md" />
-          </label>
-          <span className="search-scope">
-            {loading ? t('搜索中…') : t('{n} 个匹配项',{n:filteredResults.length})}
-          </span>
-          <button className="icon-btn" title={t('关闭')} onClick={onClose}><X size={15} /></button>
-        </div>
-      </div>
-      <div className="search-results">
-        {filteredResults.map((r, i) => (
-          <div key={i} className="search-result-item"
-               onClick={() => { onOpenFile(r.path, r.name); onClose(); }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {fileIconFor(r.name)}
-              <span>{r.name}</span>
-              <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 11 }}>
-                {t('{n} 个匹配项',{n:r.matches})}
-              </span>
-            </div>
-            <div className="path">{r.path}</div>
-          </div>
-        ))}
-        {!loading && filteredResults.length === 0 && query && (
-          <div style={{ padding: '12px 10px', color: 'var(--text-muted)', fontSize: 13 }}>
-            {t('没有找到匹配的文件。')}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

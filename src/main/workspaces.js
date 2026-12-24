@@ -57,6 +57,29 @@ export async function registerWorkspaceHandlers({ getWindow }) {
 
   ipcMain.handle('lulu:workspace-list', () => readEntries());
 
+  // Classify the actual disk entries, including folders named e.g. "docs.md".
+  // Mount parents first when a drop contains both a parent and a descendant.
+  ipcMain.handle('lulu:workspace-drop', async ({sender}, paths) => {
+    if (sender !== getWindow()?.webContents) throw Error(t('无法读取目录'));
+    const files = [], folders = [], targets = [], errors = [];
+    for (const file of new Set(paths)) {
+      if (typeof file !== 'string' || !path.isAbsolute(file)) continue;
+      try {
+        const stat = await fsp.stat(file);
+        if (stat.isDirectory()) folders.push(path.resolve(file));
+        else if (stat.isFile()) files.push(file);
+      } catch (error) {
+        errors.push(error.message);
+      }
+    }
+    for (const dir of folders.sort((a,b) => a.length-b.length)) {
+      const result = await mountWorkspace(dir,true);
+      if (result.ok) targets.push(result);
+      else errors.push(result.error);
+    }
+    return {files,targets,errors};
+  });
+
   ipcMain.handle('lulu:workspace-rename', (_event, rootPath, value) => updateEntries(entries => {
     const name = typeof value === 'string' ? value.trim() : '';
     if (!name) return { ok:false, error:t('请输入工作区名称') };
@@ -73,7 +96,7 @@ export async function registerWorkspaceHandlers({ getWindow }) {
     return { ok:true };
   }));
 
-  async function mountWorkspace(dir) {
+  async function mountWorkspace(dir, locateNested = false) {
     try {
       const stat = await fsp.stat(dir);
       if (!stat.isDirectory()) {
@@ -81,8 +104,14 @@ export async function registerWorkspaceHandlers({ getWindow }) {
       }
       const entries = await fsp.readdir(dir, { withFileTypes: true });
       const result = await updateEntries(list => {
-        const existing = list.find(ws => path.relative(ws.rootPath, dir) === '');
-        if (existing) return { ok:true, ...existing, duplicate:true };
+        const existing = list.filter(ws => {
+          const rel = path.relative(ws.rootPath,dir);
+          return !rel || (locateNested && !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
+        }).sort((a,b) => b.rootPath.length-a.rootPath.length)[0];
+        if (existing) {
+          const segments = path.relative(existing.rootPath,dir).split(path.sep).filter(Boolean);
+          return { ok:true, ...existing, duplicate:true, segments };
+        }
         const entry = { name:path.basename(dir) || dir, rootPath:dir };
         list.push(entry);
         return { ok:true, ...entry };
@@ -100,4 +129,7 @@ export async function registerWorkspaceHandlers({ getWindow }) {
       return { ok: false, error: error?.message || String(error) };
     }
   }
+
+  // Search validates requested roots against this same list at query time.
+  return readEntries;
 }

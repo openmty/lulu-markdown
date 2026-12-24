@@ -44,6 +44,23 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
+  ipcMain.handle('lulu:show-in-folder', async ({sender}, target) => {
+    if (sender !== getWindow()?.webContents || typeof target !== 'string' || !path.isAbsolute(target)) return {ok:false};
+    const file = path.resolve(target);
+    try {
+      await fsp.access(file);
+      if (path.dirname(file) === file) {
+        const error = await electron.shell.openPath(file);
+        if (error) throw Error(error);
+      } else {
+        electron.shell.showItemInFolder(file);
+      }
+      return {ok:true};
+    } catch (error) {
+      return {ok:false,error:error.message};
+    }
+  });
+
   ipcMain.handle('lulu:fs-write-file', async (_event, filePath, content) => {
     try {
       await fsp.writeFile(filePath, content, 'utf8');
@@ -158,7 +175,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
       title: t('另存为'),
       defaultPath: 'untitled.md',
       filters: [
-        { name: 'Markdown', extensions: ['md', 'mdx'] },
+        { name: 'Markdown', extensions: ['md', 'mdx', 'markdown'] },
         { name: t('所有文件'), extensions: ['*'] },
       ],
     });

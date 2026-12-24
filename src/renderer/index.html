@@ -197,14 +197,6 @@
         border-radius: 6px;
         margin-bottom: 4px;
       }
-      .workspace-root.ws-flash {
-        animation: wsFlash 0.9s ease;
-      }
-      @keyframes wsFlash {
-        0%, 100% { background: transparent; }
-        25%, 75% { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
-        50% { background: var(--accent-soft); box-shadow: inset 0 0 0 3px var(--accent); }
-      }
       .workspace-root {
         display: flex;
         align-items: center;
@@ -220,6 +212,23 @@
       .tree-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       .workspace-files { padding:2px 0; margin-left:20px; }
       .workspace-files .file-node { padding-left:28px; }
+      .temporary-files { padding-bottom:6px; margin-bottom:6px; border-bottom:1px solid var(--border); }
+      .temporary-files .tree-item { min-height:32px; }
+      .temporary-files .file-icon { color:var(--accent); }
+      .open-empty {
+        height:100%; display:flex; flex-direction:column; justify-content:center; align-items:center;
+        gap:12px; padding:20px; font-size:13px; text-align:center; color:var(--text-muted);
+      }
+      .open-empty .btn { height:36px; color:var(--accent); }
+      .open-drop-overlay {
+        pointer-events:none; position:fixed; inset:8px; z-index:1000; display:grid; place-items:center;
+        background:color-mix(in srgb,var(--panel) 82%,transparent);
+        border:2px dashed var(--accent); border-radius:12px;
+      }
+      .open-drop-overlay span {
+        display:flex; align-items:center; gap:10px; padding:18px 24px; border-radius:12px;
+        background:var(--panel); color:var(--accent); font-size:16px; font-weight:600; box-shadow:var(--shadow);
+      }
       .tree-status { margin:5px 0 5px 48px; padding:0; color:var(--text-muted); font-size:12px; }
       button.tree-status { color:var(--accent); border:none; background:none; cursor:pointer; }
       .tree-name-dialog small { color:var(--text-muted); margin-top:-6px; }
@@ -490,109 +499,6 @@
         background: var(--panel);
         flex-shrink: 0;
       }
-
-      .search-overlay {
-        position: fixed;
-        top: 44px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: min(780px,94vw);
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        box-shadow: 0 10px 30px rgba(0,0,0,0.12);
-        z-index: 100;
-        overflow: hidden;
-      }
-      .search-backdrop {
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 90;
-      }
-      .search-overlay.hidden { display: none; }
-      .search-input-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 12px;
-        border-bottom: 1px solid var(--border);
-      }
-      .search-scope-tabs {
-        display: flex;
-        gap: 2px;
-        flex-shrink: 0;
-      }
-      .scope-tab {
-        border: 1px solid var(--border);
-        background: transparent;
-        border-radius: 5px;
-        font-size: 12px;
-        padding: 4px 9px;
-        cursor: pointer;
-        color: var(--text-muted);
-      }
-      .scope-tab:hover { background: var(--panel-alt); }
-      .scope-tab.active {
-        background: var(--accent);
-        color: #fff;
-        border-color: var(--accent);
-      }
-      .search-main-row {
-        flex: 1;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-width: 0;
-      }
-      .file-mask-label {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        font-size: 11px;
-        color: var(--text-muted);
-        flex-shrink: 0;
-      }
-      .file-mask-label input {
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        height: 26px;
-        width: 76px;
-        font-size: 12px;
-        padding: 0 6px;
-        outline: none;
-        background: var(--panel);
-      }
-      .file-mask-label input:focus { border-color: var(--accent); }
-      .search-input-row input {
-        flex: 1;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        height: 30px;
-        padding: 0 10px;
-        font-size: 13px;
-        outline: none;
-      }
-      .search-input-row input:focus { border-color: var(--accent); }
-      .search-scope {
-        font-size: 12px;
-        color: var(--text-muted);
-      }
-      .search-results {
-        max-height: 320px;
-        overflow: auto;
-        padding: 6px;
-      }
-      .search-result-item {
-        padding: 8px 10px;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-      }
-      .search-result-item:hover { background: var(--panel-alt); }
-      .search-result-item .path { color: var(--text-muted); font-size: 12px; }
 
       .export-progress::backdrop {
         background: rgba(15, 23, 42, .4);

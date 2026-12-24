@@ -6,6 +6,7 @@ import { registerFileTreeHandlers } from './file-tree.js';
 import { registerSearchHandlers } from './search.js';
 import { registerWorkspaceHandlers } from './workspaces.js';
 import { registerOpenFiles } from './open-files.js';
+import { registerAI } from './ai.js';
 
 // Electron exposes a CJS module; destructuring the default import is the
 // portable way to reach every API from an ESM main process file.
@@ -154,6 +155,7 @@ if (!gotLock) {
     registerFileTreeHandlers({ getWindow: () => mainWindow });
     registerSearchHandlers({ getWindow: () => mainWindow, getWorkspaces });
     registerExportHandlers({ getWindow: () => mainWindow });
+    registerAI({getWindow: () => mainWindow, renderer:RENDERER_INDEX});
     registerCloseGuardIpc();
     registerMenuDismissIpc();
     let language = 'zh-CN';

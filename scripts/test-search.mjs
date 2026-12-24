@@ -8,6 +8,7 @@ import electron from 'electron';
 import { registerWorkspaceHandlers } from '../src/main/workspaces.js';
 import { registerFileTreeHandlers } from '../src/main/file-tree.js';
 import { registerSearchHandlers } from '../src/main/search.js';
+import { registerAI } from '../src/main/ai.js';
 
 const {app, BrowserWindow, dialog} = electron;
 const root = fileURLToPath(new URL('../',import.meta.url));
@@ -34,6 +35,7 @@ async function test() {
     preload:path.join(root,'src/preload/preload.cjs'),backgroundThrottling:false,
   }});
   const getWindow = () => win;
+  registerAI({getWindow, renderer:path.join(root,'build-output/renderer/index.html')});
   const getWorkspaces = await registerWorkspaceHandlers({getWindow});
   await registerFileTreeHandlers({getWindow});
   registerSearchHandlers({getWindow,getWorkspaces});

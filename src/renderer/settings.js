@@ -1,11 +1,12 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { BookOpen, Check, Compass, Info, Palette, X, ArrowRight, ChevronLeft } from 'lucide-react';
+import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, ChevronLeft } from 'lucide-react';
+import { AISettings } from './ai-settings.js';
 import { version, license } from '../../package.json';
 import { t, locales } from '../shared/i18n.js';
 import { themes } from './preferences.js';
 
 const pages = {
-  appearance:['语言与外观', Palette], guide:['使用手册', BookOpen], about:['关于', Info],
+  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], guide:['使用手册', BookOpen], about:['关于', Info],
 };
 
 const tips = {
@@ -16,6 +17,7 @@ const tips = {
   mode: '在正文中直接编辑，或点击右侧按钮切换到 Markdown 源码。切换时会同步选区。',
   export: '保存源文件，或导出 PDF 和 DOCX。点击 DOCX 旁的箭头选择公式格式。',
   settings: '点击齿轮切换语言和皮肤，或重新查看引导。按 F1 可随时打开使用手册。',
+  ai:'在设置中启用 AI 助手。选中文字后可润色、翻译或生成图表。先预览，再决定是否写入文档。',
 };
 
 const steps = [
@@ -25,6 +27,7 @@ const steps = [
   ['.format-tools', '编写 Markdown', tips.write],
   ['[data-action=mode]', '两种编辑模式', tips.mode],
   ['.document-actions', '保存与导出', tips.export],
+  ['[data-action=ai]', 'AI 助手', tips.ai],
   ['[data-action=settings]', '个性化与帮助', tips.settings],
 ];
 
@@ -84,6 +87,10 @@ function Manual() {
     ['保存与导出', tips.export, '导出会使用当前编辑内容，包括尚未保存的修改。导出后仍需单独保存 Markdown。下次导出会优先打开上次成功导出的目录。',
       'DOCX 默认使用高清公式图片，也可以选择可编辑公式。图片无法加载时，按提示定位到源码行，修正路径或删除引用后重新导出。',
       '如果旧版 WPS 看不到可编辑公式，请选择“公式转高清图片（默认）”重新导出。图片形式的公式无法直接编辑。'],
+    ['AI 助手',tips.ai,
+      '选择 Ollama 或 OpenAI 兼容接口，填写地址与模型后保存。获取模型和测试连接会访问该服务。',
+      '自由对话不附加文档。选区与全文会发送给当前模型，包括未保存的修改。新建对话可清除上下文。',
+      '生成后可比较差异、替换原文或插入下方。修改后可撤销。双击图表可用 AI 修改草稿，点击应用修改后写回。'],
     ['快捷键'],
   ];
   const samples = {
@@ -133,6 +140,7 @@ export function SettingsDialog({page, setPage, close, ...props}) {
         </header>
         <div key={page} className="settings-content">
           {page === 'appearance' && <Appearance {...props}/>}
+          {page === 'ai' && <AISettings key={!!props.ai} config={props.ai} onSave={props.saveAI}/>}
           {page === 'guide' && <Manual/>}
           {page === 'about' && <div className="about-app">
             <img src="./icons/icon.png" alt="" width="76" height="76"/>

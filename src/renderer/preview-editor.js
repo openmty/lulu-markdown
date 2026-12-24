@@ -587,6 +587,20 @@ export function createPreviewEditor(host, value, filePath, changed, refresh, wor
   host.addEventListener('paste', paste);
   return {
     execute, context,
+    getValue: () => current,
+    replaceRange({from,to}, insert) {
+      const next = current.slice(0,from) + insert + current.slice(to);
+      if (current === next) return;
+      undo.push(snapshot());
+      if (undo.length > 100) undo.shift();
+      redo.length = 0;
+      typingUntil = 0;
+      current = next;
+      render();
+      changed(current);
+      revealSelection(host, {from,to:from+insert.length});
+      remember();
+    },
     selection() {
       remember();
       return readSelection(host, savedRange);

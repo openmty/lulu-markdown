@@ -40,6 +40,7 @@ async function runTest() {
     await (await load('workspaces.js')).registerWorkspaceHandlers({getWindow});
     (await load('file-tree.js')).registerFileTreeHandlers({getWindow});
     file = path.join(resources,'app/index.html');
+    (await load('ai.js')).registerAI({getWindow, renderer:file});
     await win.loadFile(file);
   } else {
     const ready = new Promise(resolve => app.once('browser-window-created', (_,window) => {
@@ -81,8 +82,9 @@ async function runTest() {
   await shot('first-tour');
   await language('en');
   assert.match(await run('q(".tour h2").textContent'),/Welcome/);
-  for (let i=0;i<7;i++) {
-    await until('q(".tour header")?.innerText.includes("'+(i+1)+' / 7")');
+  for (let i=0;i<8;i++) {
+    await until('q(".tour header")?.innerText.includes("'+(i+1)+' / 8")');
+    if (i === 6) assert.match(await run('q(".tour-card p").textContent'),/AI/);
     if (i === 2) assert.match(await run('q(".tour-card p").textContent'),/name or content/);
     assert.ok(await run('q(".tour-card").getBoundingClientRect().bottom <= innerHeight && q(".tour-ring").offsetWidth>0'));
     await click('.tour .primary');
@@ -113,7 +115,7 @@ async function runTest() {
       body:section.textContent,
     }))`);
     const column=Object.keys(titles).indexOf(id)-1;
-    for (const key of ['临时文件','工作区','搜索','保存与冲突处理','保存与导出','快捷键']) {
+    for (const key of ['临时文件','工作区','搜索','保存与冲突处理','保存与导出','AI 助手','快捷键']) {
       const label=column<0 ? key : messages[key][column];
       assert.ok(guide.some(section=>section.title===label),id+' '+label);
     }

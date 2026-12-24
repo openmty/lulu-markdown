@@ -3,13 +3,20 @@ import React, { useRef, useState, useLayoutEffect } from 'react';
 import { MermaidWysiwyg } from '@visimer/react';
 import { mermaidOptions, styleFlowchart } from '../shared/mermaid.js';
 import { currentTheme } from './preferences.js';
+import {diagramInstruction,diagramSource,useAIRequest} from './ai-request.js';
+import {Sparkles} from 'lucide-react';
 
-export function DiagramDialog({node, onClose}) {
+export function DiagramDialog({node, onClose, ai}) {
+  const profile = ai?.enabled && ai.profiles.find(p => p.id === ai.active);
+  const [instruction,setInstruction] = useState('');
+  const request = useAIRequest();
+  const latest = useRef();
   const dialog = useRef(null);
   const editor = useRef(null);
   const theme = currentTheme();
   const [config] = useState(() => mermaidOptions(theme));
   const [code, setCode] = useState(() => decodeURIComponent(node.dataset.src));
+  latest.current = code;
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
   const [tool, setTool] = useState('select');
@@ -35,6 +42,20 @@ export function DiagramDialog({node, onClose}) {
   function update(value) {
     setCode(value);
     setError('');
+  }
+  function revise() {
+    setError('');
+    request.send(profile.id,[
+      {role:'system',content:diagramInstruction},
+      {role:'user',content:instruction+'\n\nMermaid:\n'+code},
+    ],async (answer,job) => {
+      const source = diagramSource(answer);
+      if (!await window.mermaid.parse(source,{suppressErrors:true})) throw Error(t('请检查图表语法。'));
+      if (latest.current !== code) throw Error(t('原文已变化，请重新生成'));
+      if (job.stopped) return;
+      update(source);
+      setInstruction('');
+    });
   }
   async function apply() {
     setChecking(true);
@@ -66,11 +87,18 @@ export function DiagramDialog({node, onClose}) {
         <textarea spellCheck={false} value={code} onChange={e => update(e.target.value)} />
       </label>
     </main>
+    {profile && <div className="ai-row ai-revise">
+      <Sparkles size={16}/><span title={profile.endpoint}>{profile.model}</span>
+      <input value={instruction} onChange={e => setInstruction(e.target.value)} disabled={request.busy}
+        placeholder={t('描述修改要求，发送时会附上图表源码')}/>
+      {request.busy ? <button className="btn" onClick={request.stop}>{t('停止')}</button> :
+        <button className="btn" disabled={!instruction.trim() || checking} onClick={revise}>{t('AI 修改草稿')}</button>}
+    </div>}
     <footer>
-      {error ? <span role="alert" title={error}>{error}</span> :
+      {error || request.error ? <span role="alert" title={error || request.error}>{error || request.error}</span> :
         <span>{t('双击节点改名。也可以直接修改右侧源码。')}</span>}
       <button className="btn" onClick={() => onClose()}>{t('取消')}</button>
-      <button className="btn primary" disabled={checking || !code.trim()} onClick={apply}>{t('应用修改')}</button>
+      <button className="btn primary" disabled={checking || request.busy || !code.trim()} onClick={apply}>{t('应用修改')}</button>
     </footer>
   </dialog>;
 }

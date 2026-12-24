@@ -1,6 +1,14 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('lulu', {
+  ai: (action,input) => ipcRenderer.invoke('lulu:ai',action,input),
+  stopAI: id => ipcRenderer.send('lulu:ai-stop',id),
+  onAIText: callback => {
+    const listener = (_event,id,text) => callback(id,text);
+    ipcRenderer.on('lulu:ai-text',listener);
+    return () => ipcRenderer.removeListener('lulu:ai-text',listener);
+  },
+
   chooseMarkdown: () => ipcRenderer.invoke('lulu:choose-markdown'),
   pathForFile: file => webUtils.getPathForFile(file),
   onOpenFiles: callback => {

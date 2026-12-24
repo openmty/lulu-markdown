@@ -26,6 +26,7 @@
     "test:export": "npm run build:app && electron scripts/test-export.mjs",
     "test:toolbar": "npm run build:app && electron scripts/test-toolbar.mjs",
     "test:search": "npm run build:app && electron scripts/test-search.mjs",
+    "test:ai": "npm run build:app && electron scripts/test-ai.mjs",
     "test:open-files": "npm run build:app && electron scripts/test-open-files.mjs",
     "test:document-safety": "npm run build:app && electron scripts/test-document-safety.mjs",
     "test:workspace": "npm run build:app && electron scripts/test-workspace.mjs",

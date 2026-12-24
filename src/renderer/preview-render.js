@@ -54,7 +54,7 @@ async function renderDiagram(node) {
   }
 }
 
-function diagram(node) {
+export function diagram(node) {
   if (jobs.has(node)) return jobs.get(node);
   if (node.dataset.rendered === '1' && node.dataset.renderTheme === document.documentElement.dataset.theme) return;
   const job = renderQueue.then(() => renderDiagram(node)).finally(() => jobs.delete(node));

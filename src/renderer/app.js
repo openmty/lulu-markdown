@@ -1,4 +1,6 @@
 import './settings.css';
+import './ai.css';
+import {AIPanel} from './ai-panel.js';
 import { t } from '../shared/i18n.js';
 import { applyPreferences, loadPreferences, savePreferences } from './preferences.js';
 import { SettingsDialog, Tour } from './settings.js';
@@ -31,6 +33,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Settings,
   Save,
   Trash2,
@@ -668,8 +671,16 @@ function App() {
   React.useLayoutEffect(() => { latest.current = {documents,activeTabId}; },[documents,activeTabId]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [viewMode, setViewMode] = useState('preview');
+  const [ai,setAI] = useState(null);
+  const [aiOpen,setAIOpen] = useState(false);
   const { toast, show, clear: clearToast } = useToast();
+  useEffect(() => {
+    api.ai('read').then(result => {
+      if (result.ok) setAI(result.config);
+      else show(result.error || t('请检查 AI 设置'),'error');
+    }).catch(() => show(t('请检查 AI 设置'),'error'));
+  },[show]);
+  const [viewMode, setViewMode] = useState('preview');
   const editorRef = useRef(null);
   const change = updates => {
     const next = {...prefs, ...updates};
@@ -1114,6 +1125,10 @@ function App() {
           <Settings size={16} />
         </button>
         <div style={{ flex: 1 }} />
+        <button className="btn ai-toggle" data-action="ai" aria-pressed={aiOpen}
+          onMouseDown={e => e.preventDefault()} onClick={() => setAIOpen(value => !value)}>
+          <Sparkles size={15}/>{t('AI 助手')}
+        </button>
         <div className="document-actions">
           <button className="btn" disabled={!activeTab || !!exportProgress} onClick={() => exportDocument('pdf')} data-export="PDF" title={t('导出 {format}', {format:'PDF'})}>
             {t('导出 {format}', {format:'PDF'})}
@@ -1268,10 +1283,14 @@ function App() {
             <span>{activeTab ? (activeTab.dirty ? t('未保存的更改') : t('已保存')) : ''}</span>
           </div>
         </div>
+        <AIPanel config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
+          switchProfile={active => setAI(current => ({...current,active}))}
+          tab={activeTab} tabs={openTabs} editor={editorRef} show={show} mode={viewMode}/>
       </div>
 
       {page === 'tour' && <Tour prefs={prefs} change={change} close={closePage}/>}
-      {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage}/>}
+      {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage}
+        ai={ai} saveAI={config => {setAI(config); closePage(); show(t('已保存'),'success');}}/>}
 
       <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)}
                      onOpenFile={openFile} workspaces={workspaces} documents={documents} tabs={openTabs} activeTab={activeTab} />
@@ -1286,7 +1305,7 @@ function App() {
         setFormula(null);
         if (next) editorRef.current?.replaceFormula(formula, next);
       }} />}
-      {diagram && <DiagramDialog node={diagram} onClose={code => {
+      {diagram && <DiagramDialog node={diagram} ai={ai} onClose={code => {
         setDiagram(null);
         if (code !== undefined) editorRef.current?.replaceDiagram(diagram, code);
       }} />}

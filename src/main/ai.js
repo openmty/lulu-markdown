@@ -1,0 +1,190 @@
+import electron from 'electron';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {replaceFile} from './document-io.js';
+import {t} from '../shared/i18n.js';
+import {AIError, endpointFor, requestAI} from './ai-client.js';
+
+const {app, ipcMain, safeStorage} = electron;
+const defaults = {enabled:false, remember:false, active:'', profiles:[], prompts:[]};
+
+function check(condition, message = '请检查 AI 设置') {
+  if (!condition) throw new AIError(message);
+}
+function string(value, max, optional = false) {
+  check(typeof value === 'string' && value.length <= max && (optional || value.trim()));
+  return value.trim();
+}
+function fields(input) {
+  check(['ollama','compatible'].includes(input.kind));
+  const id = string(input.id, 64);
+  check(/^[\w-]+$/.test(id));
+  return {id, kind:input.kind, endpoint:endpointFor(string(input.endpoint,1024)),
+    model:string(input.model,200,true)};
+}
+function publicConfig(config) {
+  return {...config, profiles:config.profiles.map(({secret,history,...profile}) => ({...profile,hasKey:!!secret}))};
+}
+
+const secureError = '系统密钥存储不可用，请检查后重试';
+async function secure(operation) {
+  try {
+    if (await safeStorage.isAsyncEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')) {
+      return await operation();
+    }
+  } catch { /* Never include the secret or native error in an IPC reply. */ }
+  throw new AIError(secureError);
+}
+async function profileFor(input, config, saving) {
+  const profile = fields(input);
+  const prior = config.profiles.find(p => p.id === profile.id &&
+    p.endpoint === profile.endpoint && p.kind === profile.kind);
+  let key = string(input.key ?? '',8192,true);
+  if (key) {
+    check(/^[!-~]+$/.test(key));
+    if (saving) profile.secret = await secure(async () =>
+      (await safeStorage.encryptStringAsync(JSON.stringify({endpoint:profile.endpoint,key}))).toString('base64'));
+  } else if (!input.clearKey && prior?.secret) {
+    if (saving) profile.secret = prior.secret;
+    else key = await secure(async () => {
+      const {result} = await safeStorage.decryptStringAsync(Buffer.from(prior.secret,'base64'));
+      const secret = JSON.parse(result);
+      check(secret.endpoint === profile.endpoint);
+      return secret.key;
+    });
+  }
+  return saving ? profile : {...profile,key};
+}
+
+async function buildConfig(input, previous) {
+  check(Array.isArray(input.profiles) && input.profiles.length <= 20);
+  const profiles = [];
+  const remember = input.remember === true;
+  for (const item of input.profiles) {
+    const profile = await profileFor(item,previous,true);
+    check(profile.model, '请填写模型名称');
+    check(!profiles.some(p => p.id === profile.id));
+    const prior = previous.profiles.find(p => p.id === profile.id);
+    if (remember && prior?.history && prior.endpoint === profile.endpoint &&
+        prior.model === profile.model && prior.kind === profile.kind && prior.secret === profile.secret) {
+      profile.history = prior.history;
+    }
+    profiles.push(profile);
+  }
+  const enabled = input.enabled === true;
+  const active = profiles.find(p => p.id === input.active)?.id ?? profiles[0]?.id ?? '';
+  check(!enabled || active, '请先配置模型');
+  check(Array.isArray(input.prompts) && input.prompts.length <= 50);
+  const prompts = input.prompts.map(p => ({name:string(p.name,60),text:string(p.text,4000)}));
+  return {enabled, remember, active, profiles, prompts};
+}
+
+// Persist only the user-visible conversation, never selection/document snapshots,
+// target offsets or paths. Bind encrypted history to the originating profile.
+function historyFor(profile, turns) {
+  const identity = JSON.stringify([profile.id,profile.endpoint,profile.kind,profile.model]);
+  return secure(async () => {
+    if (!turns) {
+      const {result} = await safeStorage.decryptStringAsync(Buffer.from(profile.history,'base64'));
+      const data = JSON.parse(result);
+      check(data.identity === identity);
+      return data.turns;
+    }
+    const messages = turns.slice(-6).map(({question,answer}) => ({
+      question:string(question,200000),answer:string(answer,256000),
+    }));
+    const data = JSON.stringify({identity,turns:messages});
+    return (await safeStorage.encryptStringAsync(data)).toString('base64');
+  });
+}
+
+function conversation(input) {
+  check(Array.isArray(input) && input.length > 0 && input.length <= 24);
+  let length = 0;
+  return input.map(({role,content}) => {
+    check(['system','user','assistant'].includes(role) && typeof content === 'string');
+    length += content.length;
+    check(length <= 200000,'内容过长，请缩小范围或新建对话');
+    return {role,content};
+  });
+}
+
+export function registerAI({getWindow, renderer}) {
+  const file = path.join(app.getPath('userData'),'ai.json');
+  const trusted = event => event.sender === getWindow()?.webContents &&
+    event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(renderer).href;
+  let config, running, saving = false;
+  async function load() {
+    if (!config) {
+      try {
+        const data = JSON.parse(await fs.readFile(file,'utf8'));
+        config = await buildConfig(data,data);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw new AIError('请检查 AI 设置');
+        config = defaults;
+      }
+    }
+    return config;
+  }
+  ipcMain.on('lulu:ai-stop',(event,id) => {
+    if (trusted(event) && running?.id === id) running?.controller.abort();
+  });
+  ipcMain.handle('lulu:ai',async (event,action,input) => {
+    if (!trusted(event)) return {ok:false};
+    try {
+      const current = await load();
+      if (action === 'read') return {ok:true,config:publicConfig(current)};
+      check(!saving && !running, '请先停止当前请求');
+      if (action === 'history' || action === 'remember') {
+        const profile = current.profiles.find(p => p.id === input.profileId);
+        check(current.enabled && current.remember && profile);
+        if (action === 'history') return {ok:true,turns:profile.history ? await historyFor(profile) : []};
+        check(Array.isArray(input.turns));
+        saving = true;
+        try {
+          const history = input.turns.length ? await historyFor(profile,input.turns) : undefined;
+          const next = {...current, profiles:current.profiles.map(p => p === profile ? {...p,history} : p)};
+          await replaceFile(file,Buffer.from(JSON.stringify(next)));
+          config = next;
+          return {ok:true};
+        } finally { saving = false; }
+      }
+      if (action === 'save') {
+        saving = true;
+        try {
+          const next = await buildConfig(input,current);
+          await replaceFile(file,Buffer.from(JSON.stringify(next)));
+          config = next;
+          return {ok:true,config:publicConfig(next)};
+        } finally { saving = false; }
+      }
+      check(['models','test','chat'].includes(action));
+      const chat = action === 'chat';
+      const item = chat ? current.profiles.find(p => p.id === input.profileId) : input.profile;
+      check(item && (!chat || current.enabled), '请先配置模型');
+      const id = string(input.id,64);
+      const controller = new AbortController();
+      const stop = () => controller.abort();
+      const sender = event.sender;
+      running = {id,controller};
+      sender.once('destroyed',stop);
+      sender.once('did-start-navigation',stop);
+      try {
+        const profile = await profileFor(item,current,false);
+        const messages = chat ? conversation(input.messages) : [{role:'user',content:'Reply only with OK.'}];
+        const models = await requestAI(profile,action,messages,controller.signal,text => {
+          if (chat && !controller.signal.aborted && !sender.isDestroyed()) sender.send('lulu:ai-text',id,text);
+        });
+        return {ok:true,models};
+      } finally {
+        running = undefined;
+        sender.removeListener('destroyed',stop);
+        sender.removeListener('did-start-navigation',stop);
+      }
+    } catch (error) {
+      return {ok:false,error:t(error instanceof AIError ? error.message : '请检查 AI 设置')};
+    }
+  });
+}

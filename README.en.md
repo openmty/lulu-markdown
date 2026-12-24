@@ -103,7 +103,15 @@ Click **Apply** to see the new branch. Switch to source mode to find the same tw
 - **Find a phrase.** Press `Ctrl+F` and search file contents. **All workspaces** includes temporary files. You can narrow the search to a workspace, a folder, temporary files, open files or the current file. Use `docs/**/*.md` in **File mask** to search Markdown under a project's `docs` folder. Results include unsaved edits. Click a matching line to jump there.
 - **Handle a save conflict.** Press `Ctrl+S` to save. If another app changed or deleted the file, cancel the overwrite and use `Ctrl+Shift+S` to save a copy for comparison. Choose **Save all** when closing the window. Tabs with failed saves stay open.
 - **Resize images and export.** Drag a corner to record the width in an `<img width="…">` tag and keep the original image intact. Exports include current edits and remember the last successful export directory. If an image fails to load, follow the marked source lines, fix or remove each reference and export again.
-- **Customize the editor.** Press `Ctrl+,` to change the theme or switch between Simplified Chinese, Traditional Chinese, English, Japanese and Korean. Press `F1` for the offline manual or replay the seven-step tour in Settings. On macOS, use `⌘` in place of `Ctrl`.
+- **Customize the editor.** Press `Ctrl+,` to change the theme or switch between Simplified Chinese, Traditional Chinese, English, Japanese and Korean. Press `F1` for the offline manual or replay the tour in Settings. On macOS, use `⌘` in place of `Ctrl`.
+
+### Development preview · AI assistant
+
+The AI assistant is in development for 0.2.0 and is unavailable in the 0.1.1 release. Run this branch from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI is off by default.
+
+Select a passage in either editor, choose **Polish**, and check the scope before sending. Compare changes, replace the original or insert below. Choose **Draw diagram** to preview Mermaid or double-click an existing diagram to revise a draft. Export a conversation as Markdown to keep a copy.
+
+Each request includes up to six recent turns. Selection and Document include unsaved edits. Review the scope before using a cloud provider. Switching models switches chats. To restore the last six turns per model, enable encrypted local history.
 
 ## Run from source
 
@@ -146,6 +154,7 @@ npm run test:workspace        # Tree, clipboard, drag and drop and tabs
 npm run test:open-files       # Temporary files, launch arguments and restored sessions
 npm run test:document-safety  # Unsaved changes, external edits and Save All
 npm run test:search           # Search scopes, content and navigation
+npm run test:ai               # Loopback models, streaming, editing and diagrams
 npm run test:performance      # Large document input latency and save integrity
 ```
 

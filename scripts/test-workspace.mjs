@@ -31,6 +31,7 @@ async function test() {
   const win = new BrowserWindow({show:false,width:1100,height:760,
     webPreferences:{preload:path.join(root,'src/preload/preload.cjs'),backgroundThrottling:false}});
   const getWindow = () => win;
+  (await load('ai.js')).registerAI({getWindow, renderer:path.join(renderer,'index.html')});
   await (await load('workspaces.js')).registerWorkspaceHandlers({getWindow});
   await (await load('file-tree.js')).registerFileTreeHandlers({getWindow});
   dialog.showOpenDialog = async () => ({canceled:false,filePaths:[workspace]});

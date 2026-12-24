@@ -140,7 +140,7 @@ export function createMarkdownCodeEditor({
     // Keep the active selection visible over line backgrounds (code and image diagnostics).
     EditorView.decorations.compute(['selection','doc'], state => {
       const {from,to} = state.selection.main;
-      return from === to ? Decoration.none :
+      return from >= to ? Decoration.none :
         Decoration.set([Decoration.mark({class:'selected-source'}).range(from,to)]);
     }),
     keymap.of([indentWithTab]),
@@ -228,6 +228,11 @@ export function createMarkdownCodeEditor({
       if (change) view.dispatch({ ...change, scrollIntoView: true, annotations: isolateHistory.of('full') });
     },
     getValue: () => view.state.doc.toString(),
+    replaceRange({from,to}, insert) {
+      view.dispatch({changes:{from,to,insert}, selection:{anchor:from, head:from+insert.length},
+        scrollIntoView:true, annotations:isolateHistory.of('full')});
+      view.focus();
+    },
     setValue: (text) =>
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },

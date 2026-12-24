@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import electron from 'electron';
+import {registerAI} from '../src/main/ai.js';
 
 const { app, BrowserWindow, ipcMain } = electron;
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -24,6 +25,7 @@ app.whenReady().then(async () => {
     webPreferences: { preload: path.join(root, 'src/preload/preload.cjs'), backgroundThrottling: false },
   });
   ipcMain.handle('lulu:workspace-list', () => [{ rootPath: dir, name: '测试' }]);
+  registerAI({getWindow:() => win, renderer:path.join(renderer,'index.html')});
   ipcMain.handle('lulu:fs-list-dir', () => ({ok:true, files: ['test.md','empty.md','blocks.md'], directories: []}));
   const blocks = ['# 开发笔记', '', '```javascript', 'const message = "Hello";', 'console.log(message);', '```',
     '', '| 语言 | 版本 |', '| :--- | ---: |', '| Rust | 1 |', '| Java | 21 |'].join('\n');

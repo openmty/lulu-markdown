@@ -21,9 +21,9 @@
 
 ## 正式发布
 
-1. 确认 `main` 上的 `package.json` 版本号。首次为 `0.1.0`，对应 `v0.1.0`。无需提前创建标签。后续可在项目根目录运行 `npm version patch --no-git-tag-version`，将更新后的 `package.json`、`package-lock.json` 一起提交并推送到 `main`。
+1. 按[版本升级清单](../addVersion.md)更新版本号、应用内手册、中英文 README 和 [更新记录](../CHANGELOG.md)，完成 `npm test` 后将改动合入 `main`。确认 `package.json` 的版本与更新记录最上方的版本一致。无需提前创建标签。
 2. 运行同一个工作流，选择 **main**，勾选“创建 GitHub Release 草稿”。此次会重新打包当前提交。四项全部成功后，最后一个任务使用仓库写入权限，校验 8 个文件并附上 `SHA256SUMS.txt`。草稿指向本次构建的提交。
-3. 打开 **Releases**，编辑标有 **Draft** 的版本。检查版本号、提交及 9 个附件，补充更新说明，确认后点击 **Publish release**。发布前可从草稿下载并在相应设备上测试。首次发布建议覆盖四类设备。
+3. 打开 **Releases**，编辑标有 **Draft** 的版本。将 [CHANGELOG.md](../CHANGELOG.md) 对应版本的条目复制到草稿，保留平台和签名说明。检查版本号、提交及 9 个附件，在相应设备上试用后点击 **Publish release**。
 4. 用户可从 Releases 下载对应文件。验证下载内容时，Windows 可用 `Get-FileHash -Algorithm SHA256 -LiteralPath '文件名'`，macOS 可用 `shasum -a 256 '文件名'`，与校验清单中同名文件的值比较。
 
 当前 Windows 程序未做证书签名，macOS 使用临时签名（ad hoc），未通过 Apple 公证。系统可能提示来源或阻止启动。公开分发前请评估代码签名及公证需求。

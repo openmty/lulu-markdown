@@ -9,6 +9,7 @@ import {messages} from '../src/shared/messages.js';
 
 const {app, BrowserWindow, Menu} = electron;
 const project = fileURLToPath(new URL('../', import.meta.url));
+const {version} = JSON.parse(await fs.readFile(path.join(project,'package.json'),'utf8'));
 const output = path.join(project,'build-output');
 const profile = await fs.mkdtemp(path.join(output,'preferences-'));
 app.setPath('userData',profile);
@@ -105,7 +106,21 @@ async function runTest() {
       assert.ok(Menu.getApplicationMenu().items.some(item=>item.submenu?.items.some(i=>i.label===title)),id);
     }
     await click('[data-page=guide]');
-    await until('all(".manual details").length>=8');
+    await until('!!q(".manual")');
+    assert.equal(await run('q(".manual-version").textContent'),'v'+version);
+    const guide = await run(`all(".manual details").map(section => ({
+      title:section.querySelector("summary").textContent,
+      body:section.textContent,
+    }))`);
+    const column=Object.keys(titles).indexOf(id)-1;
+    for (const key of ['临时文件','工作区','搜索','保存与冲突处理','保存与导出','快捷键']) {
+      const label=column<0 ? key : messages[key][column];
+      assert.ok(guide.some(section=>section.title===label),id+' '+label);
+    }
+    assert.match(guide[0].body,/UTF-8/);
+    if (id==='en') assert.doesNotMatch(guide.map(s=>s.body).join(''),/\p{Script=Han}/u);
+    await run('all(".manual details").forEach(el=>el.open=true)');
+    assert.ok(await run('q(".settings-content").scrollWidth <= q(".settings-content").clientWidth + 1'),id);
     await click('[data-page=appearance]');
     await until('!!q(".theme-list")');
   }

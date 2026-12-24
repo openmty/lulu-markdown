@@ -80,6 +80,7 @@ dialog, .insert-dialog input, .formula-dialog textarea, .search-input-row input,
 .about-app h2 { font-size:24px; margin-top:14px; }
 .about-app p { margin:6px 0; }
 .about-app button { margin-top:30px; }
+.manual-version { margin-inline-start:10px; font-weight:400; color:var(--text-muted); font-size:13px; }
 .manual details { border-bottom:1px solid var(--border); }
 .manual summary { padding:13px 0; font-weight:600; cursor:pointer; }
 .manual summary::marker,.manual summary:hover { color:var(--accent); }

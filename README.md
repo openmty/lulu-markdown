@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/openmty/lulu-markdown/releases/latest"><strong>下载 Windows / macOS 版</strong></a> ·
+  <a href="CHANGELOG.md">更新记录</a> ·
   <a href="#动手试试">体验示例</a> ·
   <a href="#从源码运行">从源码运行</a> ·
   <a href="README.en.md">English</a>
@@ -18,6 +19,8 @@
   <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/zh-CN/editor-nord.png">
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 正在编辑短链接服务设计文档，左侧是两个工作区，右侧是 Mermaid 流程图和带行号的 TypeScript 代码">
 </picture>
+
+**[v0.1.1](CHANGELOG.md)** · 现在可以直接拖入 Markdown 文件，关闭标签后仍能从左侧列表找到它。搜索支持指定目录和未保存内容。大文档输入更流畅，保存前会检查磁盘上的文件是否已被改动。
 
 ## 一篇技术文档，四种操作
 
@@ -50,22 +53,22 @@
 
 ## 下载与安装
 
-[最新发布版](https://github.com/openmty/lulu-markdown/releases/latest) · [v0.1.0 发布说明](https://github.com/openmty/lulu-markdown/releases/tag/v0.1.0) · [SHA-256 校验清单](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/SHA256SUMS.txt)
+打开 [最新正式版](https://github.com/openmty/lulu-markdown/releases/latest)，在 **Assets** 中按下表选择文件。安装包名称中包含版本号，实际可下载版本以发布页为准。可用同一页的 [SHA256SUMS.txt](https://github.com/openmty/lulu-markdown/releases/latest/download/SHA256SUMS.txt) 校验文件。
 
-下表直达 **v0.1.0** 的安装文件。Windows 便携版可直接运行。Mac 用户可在「关于本机」查看芯片类型。
-
-| 运行平台 | 安装包 | 其他格式 |
+| 设备 | 安装包后缀 | 便携版或压缩包后缀 |
 | --- | --- | --- |
-| Windows x64 (Intel / AMD) | [EXE 安装版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-installer.exe) | [EXE 便携版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-portable.exe) |
-| Windows ARM64 | [EXE 安装版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-installer.exe) | [EXE 便携版](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-portable.exe) |
-| macOS Apple Silicon (arm64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.zip) |
-| macOS Intel (x64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.zip) |
+| Windows x64（Intel / AMD） | `win-x64-installer.exe` | `win-x64-portable.exe` |
+| Windows ARM64 | `win-arm64-installer.exe` | `win-arm64-portable.exe` |
+| macOS Apple Silicon | `mac-arm64.dmg` | `mac-arm64.zip` |
+| macOS Intel | `mac-x64.dmg` | `mac-x64.zip` |
+
+Windows 便携版可直接运行。Mac 用户可在「关于本机」查看芯片类型。
 
 > Windows 版尚未做证书签名。macOS 版使用临时签名，尚未通过 Apple 公证。系统可能提示来源或阻止启动。
 
 ## 动手试试
 
-打开[短链接缓存策略示例](.github/examples/short-links.md)，点击 **Download raw file** 保存到本地。启动 Lulu MD，点左上角的 **＋** 添加文件所在的文件夹，再从侧栏打开 `short-links.md`。
+打开[短链接缓存策略示例](.github/examples/short-links.md)，点击 **Download raw file** 保存到本地。把 `short-links.md` 拖入 Lulu MD 窗口，或按 `Ctrl+O`（macOS 用 `⌘O`）打开。按 `F1` 可随时查看离线使用手册。
 
 **给流程图补上 404 分支。** 双击图表，在右侧源码里把 `flowchart LR` 改成 `flowchart TD`，再把 `D --> E(回填缓存)` 换成下面两行。
 
@@ -80,9 +83,12 @@ D -->|未找到| F(返回 404)
 
 ### 日常写作
 
-- **打开已有项目**。把本地文件夹添加为工作区，即可用多个标签页编辑 `.md` 和 `.mdx`。移除工作区会保留磁盘文件。含自定义 JSX 的 MDX 建议使用源码模式，可视化编辑器不会运行 React 组件。
-- **跨文件查找**。按 `Ctrl+F`，选择文件名或文件内容，输入 `*.md, *.mdx` 筛选文件，再按 Enter 搜索。
-- **调整图片**。选中图片后拖动四角，编辑器用 `<img width="…">` 记录宽度，原图保持不变。导出时如果图片无法加载，可根据提示定位到源码行并修正路径。
+- **打开单个文件**。支持 UTF-8 编码的 `.md`、`.mdx` 和 `.markdown`，也可一次选中多个文件。将 Lulu MD 设为默认应用后，双击文件即可打开。含自定义 JSX 的 MDX 建议使用源码模式，正文模式不会运行 React 组件。
+- **管理临时列表**。单独打开的文件显示在侧栏顶部，保存时写回原文件。标签上的 × 只关闭编辑页。重启后保留列表，并重新打开上次未关闭的临时标签。选 `⋯ → 从临时列表移除` 可移除记录，磁盘文件保留。
+- **打开项目**。点左上角的 **＋** 或拖入文件夹来添加工作区。拖入已有目录会直接定位。点行尾的 `⋯` 可打开所在位置。移除工作区会保留磁盘文件。
+- **查找一句话**。按 `Ctrl+F` 选择「文件内容」，输入关键词。「全部工作区」包含临时文件，也可单独选工作区、目录、临时文件、已打开的文件或当前文件。在「文件筛选」填 `docs/**/*.md` 可只查项目中 `docs` 下的 Markdown。结果包含未保存的修改，点击匹配行即可跳转。
+- **处理保存冲突**。按 `Ctrl+S` 保存。如果原文件已被其他程序修改或删除，可取消覆盖并用 `Ctrl+Shift+S` 另存一份，再比较两个版本。关闭窗口时选择「全部保存」，保存失败的标签会保留。
+- **调整图片与导出**。选中图片后拖动四角，用 `<img width="…">` 记录宽度，原图保持不变。导出使用当前编辑内容并记住上次成功导出的目录。遇到缺图时，按提示逐处修正源码中的路径或删除引用，再重新导出。
 - **切换语言和主题**。首次启动使用简体中文和浅色主题。按 `Ctrl+,` 打开设置，支持简体中文、繁体中文、英语、日语和韩语。按 `F1` 查看离线手册，也可在设置里重新播放七步引导。macOS 上将 `Ctrl` 换成 `⌘`。
 
 ## 从源码运行
@@ -113,6 +119,7 @@ Lulu MD 使用 Electron 访问本地文件，React 构建界面。正文模式�
 <summary><strong>构建与回归测试</strong></summary>
 
 ```sh
+npm run check:docs            # 核对版本号、更新记录和两份 README
 npm test                      # 构建一次并运行全部回归和性能测试
 npm run build:app             # 生成桌面应用所需的界面和编辑器资源
 npm run smoke                 # 检查应用能否启动
@@ -144,7 +151,7 @@ npm run dist:mac -- --x64     # 仅 Intel Mac
 npm run dist:mac -- --arm64   # 仅 Apple Silicon Mac
 ```
 
-维护者可以从 `main` 手动运行 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml)，并行构建四个平台。默认只生成测试包，勾选创建草稿后还需手动发布。详见[发布指南](.github/RELEASE.zh-CN.md)。
+升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。维护者可从 `main` 手动运行 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml)，并行构建四个平台。默认只生成测试包，勾选创建草稿后还需手动发布。详见[发布指南](.github/RELEASE.zh-CN.md)。
 
 </details>
 

@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/openmty/lulu-markdown/releases/latest"><strong>Download for Windows or macOS</strong></a> ·
+  <a href="CHANGELOG.md">Changelog (中文)</a> ·
   <a href="#try-the-example">Try the example</a> ·
   <a href="#run-from-source">Run from source</a> ·
   <a href="README.md">简体中文</a>
@@ -18,6 +19,8 @@
   <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/en/editor-nord.png">
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD showing two local workspaces alongside a short link design document with a Mermaid flowchart and numbered TypeScript code">
 </picture>
+
+**[v0.1.1](CHANGELOG.md)** · Drop a Markdown file into Lulu MD and find it in the sidebar even after you close its tab. Search a specific folder or include unsaved edits. Typing in long documents is faster, and the editor checks for external changes before saving.
 
 ## Inside a design document
 
@@ -50,16 +53,16 @@
 
 ## Download and install
 
-[Latest release](https://github.com/openmty/lulu-markdown/releases/latest) · [v0.1.0 release notes](https://github.com/openmty/lulu-markdown/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/SHA256SUMS.txt)
+Open the [latest public release](https://github.com/openmty/lulu-markdown/releases/latest) and find the matching filename suffix under **Assets**. Each filename includes the published version, which may differ from the source tree. Check your download against [SHA256SUMS.txt](https://github.com/openmty/lulu-markdown/releases/latest/download/SHA256SUMS.txt) from the same release.
 
-These links download **v0.1.0**. On Windows, the portable EXE runs without installation. On macOS, check **About This Mac** to identify your processor.
-
-| Platform | Install | Alternative |
+| Device | Installer suffix | Portable or archive suffix |
 | --- | --- | --- |
-| Windows x64 (Intel / AMD) | [EXE installer](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-installer.exe) | [Portable EXE](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-x64-portable.exe) |
-| Windows ARM64 | [EXE installer](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-installer.exe) | [Portable EXE](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-win-arm64-portable.exe) |
-| macOS Apple Silicon (arm64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-arm64.zip) |
-| macOS Intel (x64) | [DMG](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.dmg) | [ZIP](https://github.com/openmty/lulu-markdown/releases/download/v0.1.0/Lulu-MD-0.1.0-mac-x64.zip) |
+| Windows x64 (Intel / AMD) | `win-x64-installer.exe` | `win-x64-portable.exe` |
+| Windows ARM64 | `win-arm64-installer.exe` | `win-arm64-portable.exe` |
+| macOS Apple Silicon | `mac-arm64.dmg` | `mac-arm64.zip` |
+| macOS Intel | `mac-x64.dmg` | `mac-x64.zip` |
+
+The portable EXE runs without installation. On macOS, check **About This Mac** to identify your processor.
 
 > Windows builds are unsigned. macOS builds use an ad hoc signature and have not been notarized by Apple. Your system may show a warning or block the app.
 
@@ -67,7 +70,7 @@ These links download **v0.1.0**. On Windows, the portable EXE runs without insta
 
 On first launch, Lulu MD uses Simplified Chinese and the Light theme. Click the gear beside Search and select **English** under **界面语言** to switch languages.
 
-Open [Caching short links](.github/examples/short-links.en.md) on GitHub and click **Download raw file**. In Lulu MD, click **＋** at the top left to add the containing folder, then open `short-links.en.md` from the sidebar.
+Open [Caching short links](.github/examples/short-links.en.md) on GitHub and click **Download raw file**. Drop `short-links.en.md` into Lulu MD or press `Ctrl+O` (`⌘O` on Mac) to open it. Press `F1` for the offline guide.
 
 **Add a 404 branch to the flowchart.** Double-click the diagram. In the source pane, change `flowchart LR` to `flowchart TD` and replace `D --> E(Fill cache)` with these two lines.
 
@@ -82,9 +85,12 @@ Click **Apply** to see the new branch. Switch to source mode to find the same tw
 
 ### Everyday editing
 
-- **Work with existing files.** Add local folders as workspaces and open `.md` and `.mdx` files in tabs. Removing a workspace leaves its files on disk. Use source mode for custom JSX in MDX. The visual editor does not run React components.
-- **Search across files.** Press `Ctrl+F`, choose names or contents, narrow the scope with `*.md, *.mdx` and press Enter.
-- **Resize an image.** Select it and drag a corner. The editor records the width in an `<img width="…">` tag and leaves the original image untouched. If an image fails to load during export, follow the prompt to its source line to fix the path.
+- **Open files directly.** Select one or more UTF-8 files with the `.md`, `.mdx` or `.markdown` extension. Set Lulu MD as the default app to open them with a double-click. Use source mode for custom JSX in MDX. The visual editor does not run React components.
+- **Keep files handy.** Files opened individually appear at the top of the sidebar. Saving updates the original file. The × closes the tab and keeps the entry. On restart, the list returns and only temporary tabs left open are restored. Choose `⋯ → Remove from temporary list` to remove an entry and keep the file on disk.
+- **Open a project.** Click **＋** or drop a folder to add a workspace. Drop an existing folder to reveal it in the tree. Choose `⋯ → Show in folder` to see its location. Removing a workspace leaves its files on disk.
+- **Find a phrase.** Press `Ctrl+F` and search file contents. **All workspaces** includes temporary files. You can narrow the search to a workspace, a folder, temporary files, open files or the current file. Use `docs/**/*.md` in **File mask** to search Markdown under a project's `docs` folder. Results include unsaved edits. Click a matching line to jump there.
+- **Handle a save conflict.** Press `Ctrl+S` to save. If another app changed or deleted the file, cancel the overwrite and use `Ctrl+Shift+S` to save a copy for comparison. Choose **Save all** when closing the window. Tabs with failed saves stay open.
+- **Resize images and export.** Drag a corner to record the width in an `<img width="…">` tag and keep the original image intact. Exports include current edits and remember the last successful export directory. If an image fails to load, follow the marked source lines, fix or remove each reference and export again.
 - **Customize the editor.** Press `Ctrl+,` to change the theme or switch between Simplified Chinese, Traditional Chinese, English, Japanese and Korean. Press `F1` for the offline manual or replay the seven-step tour in Settings. On macOS, use `⌘` in place of `Ctrl`.
 
 ## Run from source
@@ -115,6 +121,7 @@ Electron handles local files and React drives the UI. The visual editor renders 
 <summary><strong>Build and run regression tests</strong></summary>
 
 ```sh
+npm run check:docs            # Check version, changelog and both READMEs
 npm test                      # Build once and run all checks and benchmarks
 npm run build:app             # Bundle renderer and editor assets
 npm run smoke                 # App startup
@@ -146,7 +153,7 @@ npm run dist:mac -- --x64     # Intel Mac only
 npm run dist:mac -- --arm64   # Apple Silicon Mac only
 ```
 
-Maintainers can run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually on `main` to build all four targets in parallel. By default the workflow produces test artifacts. An optional release draft requires manual publication. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Maintainers can run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually on `main` to build all four targets in parallel. By default the workflow produces test artifacts. An optional release draft requires manual publication. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
 
 </details>
 

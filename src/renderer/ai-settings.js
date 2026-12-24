@@ -24,6 +24,9 @@ export function AISettings({config,onSave}) {
     if (patch.active) setModels([]);
   }
   function edit(patch) {
+    if (['kind','endpoint','model'].some(key => key in patch && patch[key] !== profile[key])) {
+      patch = {...patch,autoComplete:false,inputPrice:'',outputPrice:''};
+    }
     if (patch.endpoint !== undefined && patch.endpoint !== profile.endpoint) {
       setModels([]);
       patch = {...patch, key:'',clearKey:true};
@@ -73,7 +76,7 @@ export function AISettings({config,onSave}) {
           onChange={e => e.target.checked && !profiles.length ? add() : update({enabled:e.target.checked})}/>
         {t('启用 AI 助手')}
       </label>
-      <small>{t('默认关闭。仅在你主动发送、获取模型或测试连接时访问所选服务。')}</small>
+      <small>{t('默认关闭。手动请求和已开启的自动补全会访问所选服务。')}</small>
       <label className="ai-switch">
         <input type="checkbox" checked={form.remember} data-ai="remember"
           onChange={e => update({remember:e.target.checked})}/>
@@ -127,6 +130,20 @@ export function AISettings({config,onSave}) {
           {models.map(name => <option key={name}>{name}</option>)}
         </select>}
         <small>{t('测试会发送一条简短消息，服务商可能计费。密钥由系统加密保存。')}</small>
+        <label className="ai-switch">
+          <input type="checkbox" data-ai="auto" checked={!!profile.autoComplete}
+            onChange={e => edit({autoComplete:e.target.checked})}/>
+          {t('为此模型开启自动补全')}
+        </label>
+        <small>{t('开启后，停笔时会自动发送光标前 1200 字和后 200 字，可能计费。手动补全请按 Alt + 反斜杠。')}</small>
+        <div className="ai-profile ai-rates">
+          {['inputPrice','outputPrice'].map((key,i) => <label key={key}>
+            {t(i ? '输出单价' : '输入单价')}
+            <input type="number" data-ai={key} min="0" max="1000000" step="any" placeholder={t('可选')}
+              value={profile[key] ?? ''} onChange={e => edit({[key]:e.target.value})}/>
+          </label>)}
+        </div>
+        <small>{t('每百万 Token 的美元价格。填写两项后显示预估费用，实际费用以服务商账单为准。')}</small>
       </>}
       <div className="ai-row">
         <strong>{t('自定义指令')}</strong>

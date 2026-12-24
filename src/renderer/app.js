@@ -1280,12 +1280,16 @@ function App() {
 
           <div className="status-bar">
             <span>{activeTab ? activeTab.name : t('尚未打开文件')}</span>
+            {activeTab && ai?.enabled && ai.profiles.find(p => p.id === ai.active)?.autoComplete &&
+              <button className="ai-status" onClick={() => setPage('ai')} data-ai="auto-status">
+                <Sparkles size={12}/>{t('自动补全已开启')}
+              </button>}
             <span>{activeTab ? (activeTab.dirty ? t('未保存的更改') : t('已保存')) : ''}</span>
           </div>
         </div>
         <AIPanel config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
           switchProfile={active => setAI(current => ({...current,active}))}
-          tab={activeTab} tabs={openTabs} editor={editorRef} show={show} mode={viewMode}/>
+          tab={activeTab} tabs={openTabs} editor={editorRef} show={show} mode={viewMode} reveal={reveal}/>
       </div>
 
       {page === 'tour' && <Tour prefs={prefs} change={change} close={closePage}/>}

@@ -10,6 +10,29 @@ import {markdownToPreviewHtml} from '../src/editor/markdown.js';
 import {markdownEdit} from '../src/editor/markdown-commands.js';
 import {searchFiles} from '../src/main/search-files.js';
 import {bounded} from '../src/shared/render-timeout.js';
+import {estimateTokens,priceFor,readReview,resolveIssue} from '../src/shared/ai-editing.js';
+
+test('Review edits require exact non-overlapping matches and track accepted offsets',()=>{
+  const source = 'same same\nsame\n🍒 text';
+  const make = (line,original,replacement) => ({line,original,replacement,reason:'test'});
+  const data = {issues:[make(1,'same','x'),make(2,'same','longer'),make(2,'ame',''),make(9,'text','🌲')]};
+  const items = readReview('```json\n'+JSON.stringify(data)+'\n```',source);
+  assert.deepEqual(items.map(i=>i.range?.from),[undefined,10,undefined,18]);
+  const updated = resolveIssue(items,items[1],true);
+  assert.equal(updated[3].range.from,20);
+  assert.equal(updated[1].state,'applied');
+  assert.equal(readReview('invalid',source),null);
+  assert.equal(readReview('{"issues":[{}]}',source),null);
+  assert.deepEqual(readReview('{"issues":[]}',source),[]);
+});
+
+test('AI estimates never infer provider prices',()=>{
+  const usage = {input:100,output:20};
+  assert.equal(estimateTokens('你好abcd'),3);
+  assert.equal(priceFor(usage,{inputPrice:1}),'');
+  assert.equal(priceFor(usage,{inputPrice:1,outputPrice:2}),'$0.000140');
+  assert.equal(priceFor(usage,{inputPrice:0,outputPrice:0}),'$0.000000');
+});
 
 async function folder(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'lulu-document-test-'));

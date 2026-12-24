@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.1.1](CHANGELOG.md)** · Drop a Markdown file into Lulu MD and find it in the sidebar even after you close its tab. Search a specific folder or include unsaved edits. Typing in long documents is faster, and the editor checks for external changes before saving.
+**[v0.3.0](CHANGELOG.md) development preview** · Get suggestions as you type, review individual changes and use `@` to attach notes. Extract tables, equations and Mermaid from screenshots. The download link points to the latest published release.
 
 ## Explore the editor
 
@@ -107,11 +107,16 @@ Click **Apply** to see the new branch. Switch to source mode to find the same tw
 
 ### Development preview · AI assistant
 
-The AI assistant is in development for 0.2.0 and is unavailable in the 0.1.1 release. Run this branch from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI is off by default.
+Run `dev-ai-0-3-0` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
 
-Select a passage in either editor, choose **Polish**, and check the scope before sending. Compare changes, replace the original or insert below. Choose **Draw diagram** to preview Mermaid or double-click an existing diagram to revise a draft. Export a conversation as Markdown to keep a copy.
+<img src=".github/screenshots/en/ai-review.png" width="100%" alt="Lulu MD showing two review suggestions beside a document about short links, with controls to locate, dismiss or accept each change">
 
-Each request includes up to six recent turns. Selection and Document include unsaved edits. Review the scope before using a cloud provider. Switching models switches chats. To restore the last six turns per model, enable encrypted local history.
+The screenshot uses sample replies from a local test service. Your selected model provides the suggestions when you use the app.
+
+- **Complete a sentence.** Press `Alt+\` in either editor, then `Tab` to accept or `Esc` to dismiss. Enabling auto-completion for a model sends nearby text when you pause.
+- **Review a draft.** Locate, accept or dismiss each suggestion. Compare changes before polishing, translating or formatting. Start a new draft from six templates, including meeting notes and technical designs.
+- **Combine sources.** Use `@` to attach document snapshots. Paste an image to extract text, tables, equations or Mermaid with a vision model. Preview a diagram before inserting it, then double-click to edit.
+- **Check the scope.** Selections and full documents include unsaved edits. Attachments are sent once. The six latest turns can include quoted text. Start a new chat to clear context. Enter both model rates to estimate costs.
 
 ## Run from source
 
@@ -154,7 +159,7 @@ npm run test:workspace        # Tree, clipboard, drag and drop and tabs
 npm run test:open-files       # Temporary files, launch arguments and restored sessions
 npm run test:document-safety  # Unsaved changes, external edits and Save All
 npm run test:search           # Search scopes, content and navigation
-npm run test:ai               # Loopback models, streaming, editing and diagrams
+npm run test:ai               # Local fixtures, completion, review, documents, images and diagrams
 npm run test:performance      # Large document input latency and save integrity
 ```
 

@@ -1,5 +1,6 @@
 // Run via npm run screenshots. Render the real application with isolated sample files.
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -148,6 +149,37 @@ async function capture() {
   assert.ok(!visibleResults.includes(profile) && !visibleResults.includes('readme-session-'));
   await shot('search','.search-overlay');
   await click('.search-main-row .icon-btn');
+  // Exercise the real review flow with a deterministic, offline sample response.
+  const issues = en ? [
+    {line:3,original:'We only query the database on a cache miss.',replacement:'The service queries the database only on a cache miss.',reason:'Identify what queries the database.'},
+    {line:14,original:'Resolve the destination',replacement:'Resolve the destination URL',reason:'Specify the return value.'},
+  ] : [
+    {line:3,original:'只有缓存未命中时，才需要查询数据库。',replacement:'缓存未命中时，服务再查询数据库。',reason:'明确执行查询的主体，精简句式'},
+    {line:3,original:'服务先查 **Redis**',replacement:'服务先查询 **Redis** 缓存',reason:'点明 Redis 在请求中的作用'},
+  ];
+  const provider = createServer((req,res) => {
+    req.resume();
+    res.end(JSON.stringify({message:{content:JSON.stringify({issues})},done:true})+'\n');
+  });
+  await new Promise(resolve => provider.listen(0,'127.0.0.1',resolve));
+  try {
+    await click('[data-action=ai]');
+    await until('!!q("[data-ai=configure]")');
+    await click('[data-ai=configure]');
+    await until('!!q("[data-ai=enable]")');
+    await click('[data-ai=enable]');
+    await fill('[data-ai=endpoint]','http://127.0.0.1:'+provider.address().port);
+    await fill('[data-ai=model]',en ? 'Review demo' : '审阅示例');
+    await click('[data-ai=save]');
+    await until('!!q("[data-ai=action]")');
+    await fill('[data-ai=action]','review');
+    await click('[data-ai=send]');
+    await until('all("[data-ai=apply]").length===2 && !q(".toast")');
+    await click('[data-ai=locate]');
+    await shot('ai-review');
+    await click('[data-action=ai]');
+    await until('!q(".ai-panel")');
+  } finally { provider.close(); }
   await theme('rose');
   await click('[data-action=settings]');
   await until('all(".theme-choice").length===9');

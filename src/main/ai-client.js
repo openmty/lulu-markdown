@@ -59,17 +59,28 @@ async function* events(body, native) {
   }
 }
 
+function wireMessages(messages,native) {
+  return messages.map(({role,content,images}) => {
+    if (!images?.length) return {role,content};
+    if (native) return {role,content,images:images.map(url => url.split(',')[1])};
+    return {role,content:[{type:'text',text:content},
+      ...images.map(url => ({type:'image_url',image_url:{url}}))]};
+  });
+}
+
 export async function requestAI({endpoint, kind, model, key}, action, messages, signal, emit) {
   const native = kind === 'ollama';
   const list = action === 'models';
+  const completion = action === 'complete';
   const path = native ? (list ? '/api/tags' : '/api/chat') : (list ? '/models' : '/chat/completions');
   if (!list && !model) throw new AIError('请填写模型名称');
-  const timeout = AbortSignal.timeout(list ? 20000 : 180000);
+  const timeout = AbortSignal.timeout(list || completion ? 20000 : 180000);
+  const options = !completion ? {} : native ? {options:{num_predict:96}} : {max_tokens:96};
   try {
     const response = await fetch(endpointFor(endpoint) + path, {
       method:list ? 'GET' : 'POST', redirect:'error', signal:AbortSignal.any([signal,timeout]),
       headers:{'Content-Type':'application/json', ...(key ? {Authorization:'Bearer ' + key} : {})},
-      body:list ? undefined : JSON.stringify({model, messages, stream:true}),
+      body:list ? undefined : JSON.stringify({model, messages:wireMessages(messages,native), stream:true,...options}),
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -83,18 +94,21 @@ export async function requestAI({endpoint, kind, model, key}, action, messages, 
       return models.map(m => native ? m?.name : m?.id)
         .filter(m => typeof m === 'string' && m.length && m.length <= 200).slice(0,1000);
     }
-    let size = 0;
+    let size = 0, usage;
     function consume(packet, complete = false) {
       if (packet?.error) invalid();
+      const input = native ? packet?.prompt_eval_count : packet?.usage?.prompt_tokens;
+      const output = native ? packet?.eval_count : packet?.usage?.completion_tokens;
+      if ([input,output].every(n => Number.isSafeInteger(n) && n >= 0)) usage = {input,output};
       const item = native ? packet : packet?.choices?.[0];
       const reason = native ? item?.done_reason : item?.finish_reason;
-      if (reason && reason !== 'stop') invalid();
+      if (reason && reason !== 'stop' && !(completion && reason === 'length')) invalid();
       const content = (item?.delta ?? item?.message)?.content;
       if (content) {
         if (typeof content !== 'string' || (size += content.length) > limit) invalid();
         emit(content);
       }
-      return complete || (native ? item?.done === true : reason === 'stop');
+      return complete || (native ? item?.done === true : !!reason);
     }
     let done = false;
     if (!native && response.headers.get('content-type')?.includes('application/json')) {
@@ -102,10 +116,15 @@ export async function requestAI({endpoint, kind, model, key}, action, messages, 
     } else {
       for await (const event of events(response.body, native)) {
         if (!native && event === '[DONE]') { done = true; break; }
-        if (consume(json(event))) { done = true; break; }
+        // Compatible providers may append a usage-only event after finish_reason.
+        if (consume(json(event))) {
+          done = true;
+          if (native) break;
+        }
       }
     }
     if (!done || !size) invalid();
+    return usage;
   } catch (error) {
     if (error instanceof AIError) throw error;
     if (signal.aborted) throw new AIError('已停止');

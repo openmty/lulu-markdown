@@ -29,7 +29,7 @@ const server = createServer(async (req,res) => {
   if (req.url === '/v1/models') return res.end(JSON.stringify({data:[{id:'compat-demo'}]}));
   if (req.url === '/api/chat') {
     res.write(JSON.stringify({message:{content:reply},done:false})+'\n');
-    return res.end('{"done":true}\n');
+    return res.end('{"done":true,"prompt_eval_count":220,"eval_count":11}\n');
   }
   if (req.url !== '/v1/chat/completions') { res.writeHead(404); return res.end(); }
   const message = call.body.messages.at(-1).content;
@@ -41,6 +41,7 @@ const server = createServer(async (req,res) => {
   await wait(25);
   res.write(event.subarray(split));
   if (message === 'pause') return;
+  if (message !== 'truncated') res.write('data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}\n\n');
   res.end(message === 'truncated' ? '' : 'data: [DONE]\n\n');
 });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -110,6 +111,8 @@ async function test() {
   await fill('key',secret);
   await ai('models');
   await until('field("model").value==="compat-demo"');
+  await fill('inputPrice','1');
+  await fill('outputPrice','2');
   await ai('test');
   await until('q(".ai-settings [role=status]")?.textContent.includes("连接成功")');
   await ai('add-prompt');
@@ -120,6 +123,8 @@ async function test() {
   const data = await config();
   assert.equal(data.profiles.length,2);
   assert.equal(data.profiles[1].hasKey,true);
+  assert.equal(data.profiles[1].autoComplete,false);
+  assert.equal(data.profiles[1].outputPrice,2);
   assert.ok(!JSON.stringify(data).includes(secret));
   assert.ok(!(await fs.readFile(path.join(dir,'ai.json'),'utf8')).includes(secret));
   const changed = {...data.profiles[1],endpoint:url+'/other'};
@@ -150,6 +155,7 @@ async function test() {
     assert.equal(calls.at(-1).auth,'Bearer '+secret);
     assert.ok(!JSON.stringify(calls.at(-1)).includes('保密'));
     assert.equal(await run('q(".ai-reply").textContent.trim()'),reply);
+    assert.match(await run('q(".ai-turn .ai-usage").textContent'),/\$0\.000140/);
     assert.equal(await run('!!q(".dirty")'),false);
     await ai('diff');
     await until('!!q(".ai-diff ins")');
@@ -158,6 +164,49 @@ async function test() {
     await until('q("'+editor+'").textContent.includes("使用示例") && !!q(".dirty")');
     await click('[data-command=undo]');
     await until('q("'+editor+'").textContent.includes("整理本次新功能") && !q(".dirty")');
+    await ai('new');
+    const oldReply = reply;
+    reply = '，并整理截图。';
+    const complete = () => run('q("'+editor+'").dispatchEvent(new KeyboardEvent("keydown",{key:"\\\\",code:"Backslash",altKey:true,bubbles:true}))');
+    const key = value => run('q("'+editor+'").dispatchEvent(new KeyboardEvent("keydown",{key:"'+value+'",bubbles:true}))');
+    if (mode === 'code') await run('view.focus();view.dispatch({selection:{anchor:15}})');
+    else await run('q(".md-editable-host").focus();getSelection().collapse(q(".md-editable-host p").firstChild,7)');
+    await complete();
+    await until('!!q(".ai-completion")');
+    assert.equal(calls.at(-1).body.max_tokens,96);
+    assert.equal(calls.at(-1).body.messages.length,2);
+    await key('Escape');
+    assert.ok(await run('!q(".ai-completion") && !q(".dirty")'));
+    await complete();
+    await until('!!q(".ai-completion")');
+    if (mode === 'preview') await shot('completion');
+    await key('Tab');
+    await until('q("'+editor+'").textContent.includes("并整理截图") && !!q(".dirty")');
+    await click('[data-command=undo]');
+    await until('!q(".dirty")');
+    reply = JSON.stringify({issues:[
+      {line:3,original:'整理本次新功能',replacement:'整理本次新增功能的示例',reason:'明确交付内容'},
+      {line:7,original:'核对版本号',replacement:'核对应用版本号',reason:'明确核对对象'},
+      {line:2,original:'没有这句话',replacement:'错误',reason:'无法定位'},
+    ]});
+    await fill('action','review');
+    await until('field("scope").value==="document"');
+    await ai('send');
+    await until('!!field("apply")');
+    assert.ok(!await run('!!field("insert") || !!field("replace")'));
+    assert.equal(await run('document.querySelectorAll("[data-ai=apply]").length'),2);
+    await ai('locate');
+    if (mode === 'preview') await shot('issues');
+    await ai('apply');
+    await until('q("'+editor+'").textContent.includes("新增功能的示例") && !field("apply").disabled');
+    await ai('apply');
+    await until('q("'+editor+'").textContent.includes("核对应用版本号") && !field("apply")');
+    await ai('dismiss');
+    await until('!field("dismiss") && !field("retry")');
+    await click('[data-command=undo]');
+    await click('[data-command=undo]');
+    await until('!q(".dirty")');
+    reply = oldReply;
   }
   await ai('new');
   await run('view.dispatch({changes:{from:0,insert:"草稿"}})');
@@ -180,6 +229,98 @@ async function test() {
   await wait(250);
   assert.ok((await fs.readFile(transcript,'utf8')).includes('再解释一下'));
 
+  const picture = () => run(`(async () => {
+    const canvas=document.createElement('canvas');
+    canvas.width=70; canvas.height=30;
+    canvas.getContext('2d').fillText('E=mc2',5,15);
+    const blob=await new Promise(r=>canvas.toBlob(r));
+    const clipboardData=new DataTransfer();
+    clipboardData.items.add(new File([blob],'test.png',{type:'image/png'}));
+    field('input').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,clipboardData}));
+  })()`);
+  await ai('new');
+  const other = path.join(dir,'other.md');
+  await fs.writeFile(other,'仅供本轮引用');
+  dialog.showOpenDialog = async () => ({canceled:false,filePaths:[other,path.join(notes,'发布计划.md')]});
+  await ai('reference');
+  await ai('browse');
+  await until('document.querySelectorAll(".ai-attachments details").length===2');
+  await fill('input','对比两篇文档');
+  await ai('send');
+  await until('!!field("insert")');
+  const attached = calls.at(-1).body.messages.at(-1).content;
+  assert.ok(attached.includes('仅供本轮引用') && attached.includes('再次修改草稿') && !attached.includes('ai-test-'));
+  await fill('input','还有呢');
+  await ai('send');
+  await until('document.querySelectorAll(".ai-turn").length===2 && !field("export").disabled');
+  assert.ok(!JSON.stringify(calls.at(-1)).includes('仅供本轮引用'));
+  assert.equal((await run('lulu.ai("chat",{id:"image-test",profileId:field("switch").value,messages:[{role:"user",content:"test",images:["https://invalid.example/file.jpg"]}]})')).ok,false);
+  assert.equal((await run('lulu.ai("complete",{id:"auto-test",profileId:field("switch").value,messages:[{role:"system",content:"a"},{role:"user",content:"b"}]})')).ok,false);
+  await ai('new');
+  await fill('action','template');
+  await fill('template','meeting');
+  await ai('send');
+  await until('!!field("insert")');
+  assert.ok(calls.at(-1).body.messages.at(-1).content.includes('Meeting notes'));
+  await ai('new');
+  await fill('action','review');
+  await fill('action','format');
+  assert.equal(await run('field("scope").value'),'document');
+  await ai('send');
+  await until('!!field("replace")');
+  assert.ok(calls.at(-1).body.messages.at(-1).content.includes('再次修改草稿'));
+  const originalReply = reply;
+  for (const [action,answer] of [['ocr','文字识别'],['math','E=mc^2'],['table','| A | B |\n| --- | --- |\n| 1 | 2 |'],['chart','flowchart LR\n A --> B']]) {
+    await ai('new');
+    reply = answer;
+    await picture();
+    await until('!!q(".ai-images img") && field("action").value==="ocr"');
+    await fill('action',action);
+    await ai('send');
+    await until('!!field("insert")');
+    const image = calls.at(-1).body.messages.at(-1).content[1];
+    assert.equal(image.type,'image_url');
+    assert.match(image.image_url.url,/^data:image\/jpeg;base64,/);
+    assert.ok(!await run('!!field("retry") || !!q(".ai-images img")'));
+    if (action === 'math') {
+      assert.match(await run('q(".ai-reply").innerText'),/\$\$/);
+      assert.ok(await run('!!q(".ai-math .katex")'));
+      await ai('insert');
+      await until('view.state.doc.toString().includes("$$\\nE=mc^2\\n$$")');
+      await click('[data-command=undo]');
+      await until('!view.state.doc.toString().includes("E=mc^2")');
+    }
+    if (action === 'table') assert.ok(await run('!!q(".ai-reply table")'));
+    if (action === 'chart') assert.ok(await run('!!q(".ai-chart svg")'));
+  }
+  reply = originalReply;
+
+  // Simulate browser text input, including IME composition and a caret move.
+  await ai('new');
+  await click('.ai-header button:nth-last-child(2)');
+  await until('!!field("auto")');
+  await ai('auto');
+  await ai('save');
+  await until('!!field("auto-status") && !q(".settings-dialog")');
+  const typed = 'view.contentDOM.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:"a"}))';
+  const beforeAuto = calls.length;
+  await run('view.focus();view.dispatch({selection:{anchor:15}});view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true}));'+typed);
+  await wait(1100);
+  assert.equal(calls.length,beforeAuto);
+  await run('view.contentDOM.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true}));'+typed);
+  await until('!!q(".ai-completion")');
+  assert.equal(calls.length,beforeAuto+1);
+  await run('view.dispatch({selection:{anchor:14}})');
+  await until('!q(".ai-completion")');
+  await ai('auto-status');
+  await until('!!field("auto")');
+  await ai('auto');
+  await ai('save');
+  await until('!field("auto-status") && !q(".settings-dialog")');
+  await run('view.focus();'+typed);
+  await wait(1100);
+  assert.equal(calls.length,beforeAuto+1);
+
   for (const msg of ['truncated','reject','pause']) {
     await ai('new');
     await fill('input',msg);
@@ -200,6 +341,13 @@ async function test() {
   assert.equal(calls.at(-1).path,'/api/chat');
   assert.equal(calls.at(-1).body.messages.at(-1).content,'改写为简体中文');
   assert.equal(calls.at(-1).auth,undefined);
+  assert.match(await run('q(".ai-turn .ai-usage").textContent'),/220/);
+  await ai('new');
+  await picture();
+  await until('!!q(".ai-images img") && field("action").value==="ocr"');
+  await ai('send');
+  await until('!!field("insert")');
+  assert.match(calls.at(-1).body.messages.at(-1).images[0],/^\/9j\//);
   await ai('new');
   await run('view.dispatch({changes:{from:0,to:view.state.doc.length,insert:'+JSON.stringify(sample)+'},selection:{anchor:'+sample.length+'}})');
   await click('[data-action=mode]');
@@ -268,9 +416,9 @@ async function test() {
   await shot('nord');
   assert.equal(await run('document.documentElement.scrollWidth>innerWidth || q(".ai-panel").scrollWidth>q(".ai-panel").clientWidth+1'),false);
   assert.equal(await fs.readFile(path.join(notes,'发布计划.md'),'utf8'),sample);
-  console.log('AI settings, encrypted credentials, two protocols, editing, undo, privacy, stop and Mermaid passed.');
+  console.log('AI settings, credentials, protocols, completion, review, attachments, vision, templates, usage, undo, privacy, stop and Mermaid passed.');
 }
-const timeout = setTimeout(() => {console.error('AI test timed out');app.exit(1);},60000);
+const timeout = setTimeout(() => {console.error('AI test timed out');app.exit(1);},90000);
 test().finally(() => {
   clearTimeout(timeout);
   server.closeAllConnections();

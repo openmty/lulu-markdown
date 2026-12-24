@@ -27,7 +27,7 @@ export function useAIRequest() {
       const result = await window.lulu.ai('chat',{profileId,id:job.id,messages});
       if (job.stopped) throw Error(t('已停止'));
       if (!result.ok || !reply.trim()) throw Error(result.error || t('模型响应不完整，请重试'));
-      await complete(reply.replace(/\r\n?/g,'\n'),job);
+      await complete(reply.replace(/\r\n?/g,'\n'),job,result.usage);
     } catch (e) {
       setError(job.stopped ? t('已停止') : e.message);
     } finally {

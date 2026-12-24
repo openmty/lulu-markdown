@@ -64,6 +64,13 @@ async function buildConfig(input, previous) {
   const remember = input.remember === true;
   for (const item of input.profiles) {
     const profile = await profileFor(item,previous,true);
+    profile.autoComplete = item.autoComplete === true;
+    for (const key of ['inputPrice','outputPrice']) {
+      if (item[key] == null || item[key] === '') continue;
+      const value = Number(item[key]);
+      check(Number.isFinite(value) && value >= 0 && value <= 1000000);
+      profile[key] = value;
+    }
     check(profile.model, '请填写模型名称');
     check(!profiles.some(p => p.id === profile.id));
     const prior = previous.profiles.find(p => p.id === profile.id);
@@ -103,11 +110,17 @@ function historyFor(profile, turns) {
 function conversation(input) {
   check(Array.isArray(input) && input.length > 0 && input.length <= 24);
   let length = 0;
-  return input.map(({role,content}) => {
+  return input.map(({role,content,images},i) => {
     check(['system','user','assistant'].includes(role) && typeof content === 'string');
     length += content.length;
     check(length <= 200000,'内容过长，请缩小范围或新建对话');
-    return {role,content};
+    if (!images) return {role,content};
+    check(i === input.length-1 && role === 'user' && Array.isArray(images) && images.length <= 4);
+    for (const url of images) {
+      check(typeof url === 'string' && url.length <= 6 * 1024 * 1024 &&
+        /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(url),'请检查图片格式或大小');
+    }
+    return {role,content,images};
   });
 }
 
@@ -136,6 +149,11 @@ export function registerAI({getWindow, renderer}) {
     try {
       const current = await load();
       if (action === 'read') return {ok:true,config:publicConfig(current)};
+      // Typing suggestions have lower priority than all foreground actions.
+      if (running?.completion) {
+        running.controller.abort();
+        running = undefined;
+      }
       check(!saving && !running, '请先停止当前请求');
       if (action === 'history' || action === 'remember') {
         const profile = current.profiles.find(p => p.id === input.profileId);
@@ -160,26 +178,30 @@ export function registerAI({getWindow, renderer}) {
           return {ok:true,config:publicConfig(next)};
         } finally { saving = false; }
       }
-      check(['models','test','chat'].includes(action));
-      const chat = action === 'chat';
+      check(['models','test','chat','complete'].includes(action));
+      const completion = action === 'complete';
+      const chat = action === 'chat' || completion;
       const item = chat ? current.profiles.find(p => p.id === input.profileId) : input.profile;
       check(item && (!chat || current.enabled), '请先配置模型');
+      if (completion && !input.manual) check(item.autoComplete);
       const id = string(input.id,64);
       const controller = new AbortController();
       const stop = () => controller.abort();
       const sender = event.sender;
-      running = {id,controller};
+      running = {id,controller,completion};
       sender.once('destroyed',stop);
       sender.once('did-start-navigation',stop);
       try {
         const profile = await profileFor(item,current,false);
         const messages = chat ? conversation(input.messages) : [{role:'user',content:'Reply only with OK.'}];
-        const models = await requestAI(profile,action,messages,controller.signal,text => {
+        if (completion) check(messages.length === 2 && !messages[1].images &&
+          messages[0].content.length + messages[1].content.length <= 10000);
+        const result = await requestAI(profile,action,messages,controller.signal,text => {
           if (chat && !controller.signal.aborted && !sender.isDestroyed()) sender.send('lulu:ai-text',id,text);
         });
-        return {ok:true,models};
+        return action === 'models' ? {ok:true,models:result} : {ok:true,usage:result};
       } finally {
-        running = undefined;
+        if (running?.controller === controller) running = undefined;
         sender.removeListener('destroyed',stop);
         sender.removeListener('did-start-navigation',stop);
       }

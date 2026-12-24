@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import {aiTimeouts} from '../shared/ai-timeouts.js';
 import {answerStream} from './ai-stream.js';
+import {allowed,httpModelAllowed} from './network-policy.js';
 
 export class AIError extends Error {
   constructor(message,params) {
@@ -12,12 +13,12 @@ export class AIError extends Error {
 }
 const invalid = () => { throw new AIError('模型响应不完整，请重试'); };
 
-export function endpointFor(value) {
+export function endpointFor(value,stored=false) {
   let url;
   try { url = new URL(value); } catch { /* handled below */ }
   if (!url || url.username || url.password || url.search || url.hash ||
     !(url.protocol === 'https:' || (url.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
+      (stored || httpModelAllowed(url))))) {
     throw new AIError('请填写 HTTPS 地址，本机可使用 HTTP');
   }
   return url.href.replace(/\/+$/, '');
@@ -155,6 +156,7 @@ async function requestOnce({endpoint,kind,model,key,firstSeconds=aiTimeouts.firs
   arm(chat ? firstSeconds*1000 : list || completion ? 20000 : 180000);
   try {
     const data = list ? undefined : JSON.stringify({model,messages:wireMessages(messages,native),stream:true,...options});
+    if (!allowed(endpoint)) throw new AIError('当前网络模式不允许访问该地址');
     const response = await openResponse(endpointFor(endpoint)+path,key,data,combined);
     const status = response.statusCode;
     if (status < 200 || status >= 300) {

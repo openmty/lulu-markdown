@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('lulu', {
+  network: data => ipcRenderer.invoke('lulu:network',data),
+  knowledge: (action,input) => ipcRenderer.invoke('lulu:knowledge',action,input),
+  onKnowledgeState: callback => {
+    const listener = (_event,state) => callback(state);
+    ipcRenderer.on('lulu:knowledge-state',listener);
+    return () => ipcRenderer.removeListener('lulu:knowledge-state',listener);
+  },
   ai: (action,input) => ipcRenderer.invoke('lulu:ai',action,input),
   stopAI: id => ipcRenderer.send('lulu:ai-stop',id),
   onAIText: callback => {

@@ -1,6 +1,8 @@
 import './settings.css';
 import './ai.css';
 import {AIPanel} from './ai-panel.js';
+import {KnowledgeDialog} from './knowledge.js';
+import {knowledge} from './knowledge-rag.js';
 import { t } from '../shared/i18n.js';
 import { applyPreferences, loadPreferences, savePreferences } from './preferences.js';
 import { SettingsDialog, Tour } from './settings.js';
@@ -29,6 +31,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  LibraryBig,
   Image,
   Pencil,
   Plus,
@@ -106,7 +109,7 @@ function fileIconFor(name) {
 function menuPosStyle(anchorEl, extra) {
   const r = anchorEl.getBoundingClientRect();
   const estW = 170;
-  const estH = 280;
+  const estH = 320;
   // Open just below the anchor element, right-aligned with it so the menu
   // hugs the dots button. Clamp to the viewport on both axes.
   let left = r.right - estW;
@@ -123,12 +126,21 @@ function locationAction(target,show) {
   }};
 }
 
+function libraryAction(source,show,temporary=false) {
+  return {label:t('添加到知识库'),icon:<LibraryBig size={13}/>,run:async()=>{
+    try {
+      const file=temporary?await knowledge('authorize',{path:source}):source;
+      if (file) window.dispatchEvent(new CustomEvent('lulu-library',{detail:file}));
+    } catch(e){show(e.message,'error');}
+  }};
+}
 function directoryActions(dir, onName, rename, show) {
   return [
     { label:t('新建文件'), icon:<FileText size={13} />, run:() => onName({ type:'file', dir }) },
     { label:t('新建目录'), icon:<FolderPlus size={13} />, run:() => onName({ type:'directory', dir }) },
     { label:t('重命名'), icon:<Pencil size={13} />, run:rename },
     locationAction(dir,show),
+    libraryAction(dir,show),
   ];
 }
 
@@ -157,6 +169,7 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
         { label: t('复制'), icon: <Copy size={13} />, run: doCopy },
         { label: t('粘贴'), icon: <ClipboardPaste size={13} />, run: doPaste },
         locationAction(nodePath,show),
+        libraryAction(nodePath,show,node.temporary),
         { label: t('删除文件'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
       ]
     : [
@@ -671,6 +684,13 @@ function App() {
   React.useLayoutEffect(() => { latest.current = {documents,activeTabId}; },[documents,activeTabId]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [library,setLibrary]=useState(null);
+  const [knowledgeRequest,setKnowledgeRequest]=useState(null);
+  useEffect(()=>{
+    const open=e=>setLibrary({source:e.detail});
+    window.addEventListener('lulu-library',open);
+    return ()=>window.removeEventListener('lulu-library',open);
+  },[]);
   const [ai,setAI] = useState(null);
   const [aiOpen,setAIOpen] = useState(false);
   const { toast, show, clear: clearToast } = useToast();
@@ -806,7 +826,20 @@ function App() {
     const id = ++requestId.current;
     function locate(tab) {
       if (!hit) return;
-      const {from,to,text} = hit;
+      let {from,to,text} = hit;
+      if (hit.file) {
+        const value=tab.content.replace(/\r\n?/g,'\n');
+        if (hit.title) {
+          const line=value.slice(from).split('\n')[0];
+          const offset=line.indexOf(hit.title);
+          if(offset<0) return show(t('文件内容已变化，请重新搜索。'),'info');
+          from+=offset; text=hit.title; to=from+text.length;
+        } else if (hit.body && value.slice(hit.start,hit.start+hit.body.length)!==hit.body) {
+          const start=value.indexOf(hit.body);
+          if(start<0 || value.indexOf(hit.body,start+1)>=0) return show(t('文件内容已变化，请重新搜索。'),'info');
+          from+=start-hit.start;to=from+text.length;
+        }
+      }
       if (tab.content.replace(/\r\n?/g,'\n').slice(from,to) !== text) {
         show(t('文件内容已变化，请重新搜索。'), 'info');
         return;
@@ -847,6 +880,7 @@ function App() {
     setActiveTabId(tab.id);
     locate(tab);
   }, [documents, activeTabId, reveal, show]);
+  const openSource=row=>openFile(row.file,row.name,row.from==null?null:row);
 
   function applyClose(next, active = activeTabId) {
     setDocuments(next);
@@ -960,10 +994,11 @@ function App() {
   },[]);
   const {chooseFiles,dragging} = useTemporaryFiles({
     openFile, show, prepare:prepareFiles, locateFolders,
-    blocked:!!(restoring || insert || diagram || formula || closeGuardOpen || exportProgress),
+    blocked:!!(library || restoring || insert || diagram || formula || closeGuardOpen || exportProgress),
   });
 
   useEffect(() => api.onWindowClosing(action => {
+    setLibrary(null);
     setSearchOpen(false);
     setPage(null);
     setCloseGuardOpen(previous => previous || action || 'close');
@@ -1060,7 +1095,7 @@ function App() {
 
   useEffect(() => {
     const handler = (event) => {
-      if (exporting.current || event.isComposing || closeGuardOpen) return;
+      if (exporting.current || event.isComposing || closeGuardOpen || document.querySelector('.kb-dialog')) return;
       if (event.key !== 'F1' && (insert || diagram || formula || document.querySelector('.tree-name-dialog'))) return;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -1116,6 +1151,9 @@ function App() {
         </button>
         <button className="icon-btn" data-action="open-file" title={openLabel} aria-label={t('打开文件')} onClick={chooseFiles}>
           <FileInput size={16} />
+        </button>
+        <button className="icon-btn" data-action="knowledge" title={t('知识库')} aria-label={t('知识库')} onClick={()=>setLibrary({})}>
+          <LibraryBig size={16}/>
         </button>
         <button className="icon-btn" data-action="search" title={t('搜索')} onClick={() => setSearchOpen((v) => !v)}>
           <Search size={16} />
@@ -1288,6 +1326,8 @@ function App() {
           </div>
         </div>
         <AIPanel config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
+          knowledgeRequest={knowledgeRequest} consumed={()=>setKnowledgeRequest(null)}
+          openLibrary={()=>setLibrary({})} openSource={openSource}
           switchProfile={active => setAI(current => ({...current,active}))}
           tab={activeTab} tabs={openTabs} editor={editorRef} show={show} mode={viewMode} reveal={reveal}/>
       </div>
@@ -1296,7 +1336,11 @@ function App() {
       {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage}
         ai={ai} saveAI={config => {setAI(config); closePage(); show(t('已保存'),'success');}}/>}
 
+      {library&&<KnowledgeDialog initial={library} workspaces={workspaces} close={()=>setLibrary(null)}
+        openSource={openSource} profile={ai?.enabled&&ai.profiles.find(p=>p.id===ai.active)}
+        ask={value=>{setKnowledgeRequest(value);setAIOpen(true);}}/>}
       <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)}
+                     onKnowledge={query=>{setSearchOpen(false);setLibrary({query});}}
                      onOpenFile={openFile} workspaces={workspaces} documents={documents} tabs={openTabs} activeTab={activeTab} />
 
       {insert && <InsertDialog {...insert} sourcePath={activeTab?.path} workspacePath={workspacePath} onDone={data => {

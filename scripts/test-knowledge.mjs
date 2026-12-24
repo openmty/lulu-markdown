@@ -1,0 +1,152 @@
+// Isolated UI integration. No network other than the loopback chat stub.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as wait} from 'node:timers/promises';
+import electron from 'electron';
+
+const {app}=electron;
+const out=fileURLToPath(new URL('../build-output/',import.meta.url));
+const dir=await fs.mkdtemp(path.join(out,'knowledge-test-'));
+app.setPath('userData',dir);
+app.disableHardwareAcceleration();
+const docs=path.join(dir,'课程资料');
+await fs.mkdir(docs);
+const file=path.join(docs,'课程大纲.md');
+const sample='# FDE 培训\n\n## 课程安排\n\n每周一次实践课。\n\n## 考核标准\n\n实战项目占总分的 70%，考核包括需求分析与交付。';
+await fs.writeFile(file,sample);
+await fs.writeFile(path.join(docs,'考核说明.mdx'),'# 项目实战\n\n评分请参考课程大纲的考核标准。');
+await fs.writeFile(path.join(docs,'课堂笔记.txt'),'课程笔记与考勤记录\n'.repeat(1120)+'分批核对末段');
+await fs.writeFile(path.join(dir,'workspaces.json'),JSON.stringify([{name:'课程资料',rootPath:docs}]));
+const calls=[];
+let hold=false;
+const server=createServer(async(req,res)=>{
+  let data='';
+  for await(const chunk of req) data+=chunk;
+  const {messages}=JSON.parse(data);
+  calls.push(messages);
+  if(hold) return;
+  const system=messages[0].content;
+  const content=system.includes('eight short')?'考核标准':system.includes('Rank the best')?'[1,2]':
+    system.includes('search summary')?'课程与学习成果测评':system.includes('Extract facts')?'项目评分 [1]':'请查阅考核标准 [1] [87456]';
+  res.writeHead(200,{'Content-Type':'application/json'});
+  res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}));
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const endpoint='http://127.0.0.1:'+server.address().port;
+await fs.writeFile(path.join(dir,'ai.json'),JSON.stringify({enabled:true,active:'local',prompts:[],profiles:[
+  {id:'local',kind:'compatible',model:'local-demo',endpoint}]}));
+
+async function test() {
+  await app.whenReady();
+  let win;
+  const ready=new Promise(resolve=>app.once('browser-window-created',(_,w)=>{
+    win=w;win.show=()=>{};
+    win.webContents.setBackgroundThrottling(false);
+    win.webContents.on('console-message',info=>{if(info.level==='error') console.log(info.message.slice(0,300));});
+    win.webContents.once('did-finish-load',resolve);
+  }));
+  if (process.argv.includes('--packaged')) {
+    Object.defineProperty(app,'isPackaged',{value:true});
+    Object.defineProperty(process,'resourcesPath',{value:fileURLToPath(new URL('../release/win-unpacked/resources/',import.meta.url))});
+    await import('../release/win-unpacked/resources/app.asar/src/main/index.js');
+  } else await import('../src/main/index.js');
+  await ready;
+  win.setContentSize(1240,806);
+  const run=expr=>win.webContents.executeJavaScript(expr);
+  const until=async expr=>{
+    for(let i=0;i<200;i++){if(await run(expr)) return;await wait(35);}
+    throw Error(expr+'\n'+await run('document.body.innerText.slice(-1000)'));
+  };
+  const click=s=>run('q('+JSON.stringify(s)+').click()');
+  const fill=(s,v)=>run('fill('+JSON.stringify(s)+','+JSON.stringify(v)+')');
+  const shot=async name=>{
+    await wait(200);
+    await win.webContents.capturePage(undefined,{stayHidden:true});await wait(220);
+    await fs.writeFile(path.join(out,'kb-'+name+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+  };
+  await run(`window.q=s=>document.querySelector(s);window.confirm=()=>true;
+    window.fill=(s,v)=>{const el=q(s);Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,v);
+    el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));return true;};true`);
+  await until('!!q(".tour-skip") && !!q(".file-node")');
+  await click('.tour-skip');
+  assert.equal(await run('lulu.knowledge("save",{name:"bad",sources:['+JSON.stringify(dir)+']}).then(r=>r.ok)'),false);
+  await click('[data-action=knowledge]');
+  await until('!!q("[data-kb=start]")');
+  await click('[data-kb=start]');
+  await fill('[data-kb=name]','FDE 培训资料');
+  await fill('[data-kb=workspace]',docs);
+  await click('[data-kb=save]');
+  await until('document.querySelectorAll(".kb-file").length===3');
+  await click('[data-kb=outline]');
+  await until('!!q(".kb-outline")');
+  await shot('library');
+  await click('[data-kb=pause]');
+  await until('!!q("[data-kb=resume]")');
+  await fs.writeFile(path.join(docs,'新增.md'),'# 验收\n\n增量更新');
+  await click('[data-kb=resume]');
+  await until('document.querySelectorAll(".kb-file").length===4');
+  await fs.writeFile(path.join(docs,'新增.md'),'# 验收\n\n代码评估清单');
+  await until('lulu.knowledge("list").then(r=>lulu.knowledge("search",{ids:[r.value[0].id],query:"代码评估清单"})).then(r=>r.value?.some(d=>d.body.includes("代码评估清单")))');
+  await fill('[data-kb=query]','考核标准');
+  await until('!!q("[data-kb=hit]")');
+  assert.equal(calls.length,0);
+  await shot('search');
+  await click('[data-kb=ask]');
+  await until('q("[data-ai=scope]")?.value==="knowledge" && !!q("[data-kb=select]")');
+  await run('q(".kb-options").open=true');
+  await click('[data-kb=expand]');
+  await click('[data-kb=rerank]');
+  await click('[data-ai=send]');
+  await until('!!q(".kb-cite")');
+  assert.equal(calls.length,3);
+  assert.ok(calls.at(-1)[1].content.includes('考核标准'));
+  assert.ok(!JSON.stringify(calls).includes(dir));
+  assert.equal(await run('q(".ai-reply").textContent.includes("87456")'),false);
+  await click('.kb-references summary');
+  await shot('answer');
+  await click('.kb-cite');
+  await until('!!q(".md-editable-host[aria-busy=false]") || !!q(".cm-content")');
+  await until('getSelection().toString().includes("考核") || (q(".cm-content")?.cmTile.root.view.state.selection.main.to>q(".cm-content")?.cmTile.root.view.state.selection.main.from)');
+  await run('q(".kb-options").open=true');
+  await click('[data-kb=deep]');
+  await fill('[data-ai=input]','总结全部资料');
+  await click('[data-ai=send]');
+  await until('document.querySelectorAll(".kb-cite").length===2');
+  assert.ok(calls.at(-1)[1].content.includes('summaries'));
+  const batches=calls.filter(messages=>messages[0].content.includes('Extract facts'));
+  assert.ok(batches.length>1);
+  assert.ok(batches.some(messages=>messages[1].content.includes('分批核对末段')));
+  assert.ok(calls.some(messages=>messages[1].content.includes('代码评估清单')));
+  hold=true;
+  await fill('[data-ai=input]','停止这次任务');
+  await click('[data-ai=send]');
+  await until('!!q("[data-ai=stop]")');
+  await wait(180);
+  await click('[data-ai=stop]');
+  await until('!!q("[data-ai=send]")');
+  hold=false;
+  await click('[data-action=knowledge]');
+  await until('!!q("[data-kb=summary]")&&!q("[data-kb=summary]").disabled');
+  await click('[data-kb=summary]');
+  await until('lulu.knowledge("list").then(r=>lulu.knowledge("documents",{ids:[r.value[0].id]})).then(r=>r.value.every(doc=>doc.summarized))');
+  // The worker commits before React refreshes the document list and releases the buttons.
+  await until('q("[data-kb=remove]")?.disabled===false && q("[data-kb=summary]")?.disabled===true');
+  await click('[data-kb=remove]');
+  await until('!!q("[data-kb=start]")');
+  assert.equal(await fs.readFile(file,'utf8'),sample);
+  await click('[data-kb=close]');
+  await until('q(".kb-options").open && !q("[data-kb=select]") && q("[data-ai=send]").disabled');
+  await click('[data-action=settings]');
+  await click('[data-page=network]');
+  await until('!!q("[value=offline]")');
+  await click('[value=offline]');
+  await click('[data-kb=network-save]');
+  await until('lulu.network().then(r=>r.value.mode==="offline")');
+  await shot('network');
+  console.log('Offline search, scope, sync, source navigation, query expansion, reranking, citations, deep analysis, cancel, summary, deletion and privacy passed.');
+}
+const timeout=setTimeout(()=>app.exit(2),90000);
+test().finally(()=>{clearTimeout(timeout);server.closeAllConnections();server.close();}).then(()=>app.exit(0),e=>{console.error(e);app.exit(1);});

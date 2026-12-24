@@ -1,12 +1,14 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, ChevronLeft } from 'lucide-react';
 import { AISettings } from './ai-settings.js';
+import { NetworkSettings } from './knowledge.js';
+import { ShieldCheck } from 'lucide-react';
 import { version, license } from '../../package.json';
 import { t, locales } from '../shared/i18n.js';
 import { themes } from './preferences.js';
 
 const pages = {
-  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], guide:['使用手册', BookOpen], about:['关于', Info],
+  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], network:['网络与隐私',ShieldCheck], guide:['使用手册', BookOpen], about:['关于', Info],
 };
 
 const tips = {
@@ -28,6 +30,7 @@ const steps = [
   ['[data-action=mode]', '两种编辑模式', tips.mode],
   ['.document-actions', '保存与导出', tips.export],
   ['[data-action=ai]', 'AI 助手', tips.ai],
+  ['[data-action=knowledge]', '知识库', '添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。'],
   ['[data-action=settings]', '个性化与帮助', tips.settings],
 ];
 
@@ -97,6 +100,10 @@ function Manual() {
       '用 @ 引用文档或粘贴图片。视觉模型可提取文字、表格、公式和 Mermaid。附件仅发送一次，后续对话可能引用回复中的内容。',
       '填写模型输入和输出单价可估算费用。未返回用量时按文字估算，不含图片。请以服务商账单为准。',
       '生成后可比较差异、替换原文或插入下方。修改后可撤销。双击图表可用 AI 修改草稿，点击应用修改后写回。'],
+    ['知识库','添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。',
+      '点击顶部书架图标新建知识库，选择工作区、目录或文件。保存后自动更新本地索引。暂停后可继续，删除知识库不会删除文件。',
+      '在 AI 助手选择知识库和检索范围。普通问答发送检索片段，深度分析分批发送所选文档。点击回答中的编号查看原文。',
+      '在设置的网络与隐私中选择内网模式，按行填写允许的服务来源。离线模式仅允许本机服务。'],
     ['快捷键'],
   ];
   const samples = {
@@ -146,6 +153,7 @@ export function SettingsDialog({page, setPage, close, ...props}) {
         </header>
         <div key={page} className="settings-content">
           {page === 'appearance' && <Appearance {...props}/>}
+          {page === 'network' && <NetworkSettings/>}
           {page === 'ai' && <AISettings key={!!props.ai} config={props.ai} onSave={props.saveAI}/>}
           {page === 'guide' && <Manual/>}
           {page === 'about' && <div className="about-app">

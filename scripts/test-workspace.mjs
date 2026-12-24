@@ -82,7 +82,7 @@ async function test() {
   await run('node("学习资料").click()');
   await until('!!node("导读.md")');
   await menu();
-  assert.deepEqual(await run('all(".workspace-tree .node-menu-item").map(el=>el.textContent.trim())'),['新建文件','新建目录','重命名','打开所在位置','删除工作区']);
+  assert.deepEqual(await run('all(".workspace-tree .node-menu-item").map(el=>el.textContent.trim())'),['新建文件','新建目录','重命名','打开所在位置','添加到知识库','删除工作区']);
   await submit('新建文件','已有.md',true);
   assert.equal(await fs.readFile(path.join(workspace,'已有.md'),'utf8'),'不能覆盖');
   await menu();

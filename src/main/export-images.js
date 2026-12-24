@@ -4,12 +4,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { bounded } from '../shared/render-timeout.js';
+import {allowed,currentNetwork} from './network-policy.js';
 
 const types = { png:'png', jpg:'jpeg', jpeg:'jpeg', webp:'webp', bmp:'bmp', gif:'gif', svg:'svg+xml' };
 const maxBytes = 32 * 1024 * 1024;
 
 async function download(src) {
-  const response = await fetch(src, { signal: AbortSignal.timeout(12000) });
+  if (!allowed(src)) throw Error(t('当前网络模式不允许访问该地址'));
+  const response = await fetch(src, { signal: AbortSignal.timeout(12000),
+    redirect: currentNetwork().mode==='standard' ? 'follow' : 'error' });
   if (!response.ok || Number(response.headers.get('content-length')) > maxBytes) throw Error('图片不可用');
   const type = response.headers.get('content-type')?.split(';')[0];
   if (!type?.startsWith('image/')) throw Error('地址返回的不是图片');

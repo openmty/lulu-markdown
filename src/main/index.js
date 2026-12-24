@@ -7,6 +7,9 @@ import { registerSearchHandlers } from './search.js';
 import { registerWorkspaceHandlers } from './workspaces.js';
 import { registerOpenFiles } from './open-files.js';
 import { registerAI } from './ai.js';
+import { registerKnowledge } from './knowledge.js';
+import { registerNetwork } from './network.js';
+import { allowed } from './network-policy.js';
 
 // Electron exposes a CJS module; destructuring the default import is the
 // portable way to reach every API from an ESM main process file.
@@ -63,7 +66,7 @@ function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) void shell.openExternal(url);
+    if (/^https?:/i.test(url) && allowed(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
 
@@ -148,10 +151,12 @@ if (!gotLock) {
   void app.whenReady().then(async () => {
     app.setAppUserModelId('com.lulu.md');
     app.setName(APP_NAME);
+    await registerNetwork({getWindow:()=>mainWindow,renderer:RENDERER_INDEX});
     if (process.platform === 'darwin' && !isPackaged) {
       app.dock.setIcon(path.join(ICON_DIR, 'icon@2x.png'));
     }
     const getWorkspaces = await registerWorkspaceHandlers({ getWindow: () => mainWindow });
+    registerKnowledge({getWindow:()=>mainWindow,getWorkspaces,renderer:RENDERER_INDEX});
     registerFileTreeHandlers({ getWindow: () => mainWindow });
     registerSearchHandlers({ getWindow: () => mainWindow, getWorkspaces });
     registerExportHandlers({ getWindow: () => mainWindow });

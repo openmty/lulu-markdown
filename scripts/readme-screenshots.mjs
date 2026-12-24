@@ -148,7 +148,18 @@ async function capture() {
   const visibleResults = await run('q(".search-filters select").selectedOptions[0].textContent + q(".search-results").innerText');
   assert.ok(!visibleResults.includes(profile) && !visibleResults.includes('readme-session-'));
   await shot('search','.search-overlay');
-  await click('.search-main-row .icon-btn');
+  await click('[data-mode=knowledge]');
+  await until('!!q("[data-kb=start]")');
+  await click('[data-kb=start]');
+  await fill('[data-kb=name]',en?'Atlas engineering':'Atlas 工程知识库');
+  await fill('[data-kb=workspace]',atlas);
+  await click('[data-kb=save]');
+  await until('all(".kb-file").length===11');
+  await fill('[data-kb=query]','Redis');
+  await until('all("[data-kb=hit]").length>=3 && !!q(".kb-state [data-state=ready]")');
+  assert.ok(!await run('q(".kb-dialog").innerText.includes("readme-session-")'));
+  await shot('knowledge','.kb-dialog');
+  await click('[data-kb=close]');
   // Exercise the real review flow with a deterministic, offline sample response.
   const issues = en ? [
     {line:3,original:'We only query the database on a cache miss.',replacement:'The service queries the database only on a cache miss.',reason:'Identify what queries the database.'},

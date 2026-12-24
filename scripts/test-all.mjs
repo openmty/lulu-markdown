@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import electron from 'electron';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const suites=['smoke','document-safety','open-files','workspace','toolbar','search','preferences','ai','export','performance'];
+const suites=['smoke','document-safety','open-files','workspace','toolbar','search','preferences','ai','knowledge','export','performance'];
 const failed=[];
 for (const suite of suites) {
   const file = suite==='smoke' ? 'smoke' : 'test-'+suite;

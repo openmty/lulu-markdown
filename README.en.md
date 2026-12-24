@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.4.0](CHANGELOG.md) development preview** · Includes inline completion, document review and multi-file references from 0.3.0. Select this branch in GitHub Actions to build test packages for all four targets. The download link points to the latest published release.
+**[v0.4.0](CHANGELOG.md) development preview** · Search a local knowledge base offline. Connect an existing chat model to ask questions across documents and follow citations to the original text. The download link points to the latest published release.
 
 ## Explore the editor
 
@@ -105,6 +105,16 @@ Click **Apply** to see the new branch. Switch to source mode to find the same tw
 - **Resize images and export.** Drag a corner to record the width in an `<img width="…">` tag and keep the original image intact. Exports include current edits and remember the last successful export directory. If an image fails to load, follow the marked source lines, fix or remove each reference and export again.
 - **Customize the editor.** Press `Ctrl+,` to change the theme or switch between Simplified Chinese, Traditional Chinese, English, Japanese and Korean. Press `F1` for the offline manual or replay the tour in Settings. On macOS, use `⌘` in place of `Ctrl`.
 
+### Development preview · Find answers in your notes
+
+1. Open **Knowledge base** in the top bar, create a base, add workspaces, folders or files, then choose **Save and index**. The **⋯** menu in the file tree also lets you add a source.
+2. Press `Ctrl+F` or `⌘F`, select **Knowledge search** and try `Redis`. Click a passage to open the file and select the match. Search works offline on saved files without a model.
+3. Connect a chat model and choose **Ask AI**. Try “How should we handle a cache miss?” Select one or more bases and click `[1]` to check a claim. Normal questions send relevant excerpts. **Deep analysis** asks before sending all indexed passages from the selected bases in batches.
+
+<a href=".github/screenshots/en/knowledge.png"><img src=".github/screenshots/en/knowledge.png" alt="Redis search results in the Atlas engineering knowledge base with section names, highlights and line numbers" width="100%"></a>
+
+For a private deployment, choose **Settings → Network & privacy → Intranet** and add the allowed server origins. **Offline** allows only local services. The local index is unencrypted. No embedding model, reranker or vector service is required. See the [knowledge base guide in Chinese](docs/knowledge-0.4.0.md).
+
 ### Development preview · AI assistant
 
 Run `dev-ai-0-4-0` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
@@ -161,6 +171,7 @@ npm run test:open-files       # Temporary files, launch arguments and restored s
 npm run test:document-safety  # Unsaved changes, external edits and Save All
 npm run test:search           # Search scopes, content and navigation
 npm run test:ai               # Local fixtures, completion, review, documents, images and diagrams
+npm run test:knowledge        # Offline search, syncing, citations, batched analysis and network controls
 npm run test:performance      # Large document input latency and save integrity
 ```
 
@@ -181,7 +192,7 @@ npm run dist:mac -- --x64     # Intel Mac only
 npm run dist:mac -- --arm64   # Apple Silicon Mac only
 ```
 
-Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Maintainers can run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually on `main` to build all four targets in parallel. By default the workflow produces test artifacts. An optional release draft requires manual publication. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-0` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
 
 </details>
 

@@ -20,7 +20,7 @@
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
-**[v0.4.0](CHANGELOG.md) 开发预览** · 延续 0.3.0 的智能补全、全文审阅和多文档引用。可在 GitHub Actions 中选择开发分支构建四个平台的测试包。正式下载仍以发布页为准。
+**[v0.4.0](CHANGELOG.md) 开发预览** · [本地知识库](docs/knowledge-0.4.0.md)可以离线搜索一组文档。接上已有的内网聊天模型，还能跨文档提问，点击回答中的编号回到原文。正式下载以发布页为准。
 
 ## 从查找资料到导出文档
 
@@ -103,6 +103,16 @@ D -->|未找到| F(返回 404)
 - **调整图片与导出**。选中图片后拖动四角，用 `<img width="…">` 记录宽度，原图保持不变。导出使用当前编辑内容并记住上次成功导出的目录。遇到缺图时，按提示逐处修正源码中的路径或删除引用，再重新导出。
 - **切换语言和主题**。首次启动使用简体中文和浅色主题。按 `Ctrl+,` 打开设置，支持简体中文、繁体中文、英语、日语和韩语。按 `F1` 查看离线手册，也可在设置里重新播放使用引导。macOS 上将 `Ctrl` 换成 `⌘`。
 
+### 开发版预览 · 在自己的资料里查答案
+
+1. 点击顶部「知识库」新建一个库，选中工作区、目录或文件，点「保存并索引」。也可以从左侧文件树的 **⋯ → 添加到知识库** 开始。
+2. 按 `Ctrl+F` 选择「知识搜索」，试着输入 `Redis`。点击匹配片段会打开来源并选中对应文字。索引读取已保存的文件，无需联网或配置模型。
+3. 配置聊天模型后，点击「知识问答」询问“缓存失效时服务应该怎么做？”。可勾选多个库，点击回答中的 `[1]` 回到具体章节。普通问答发送相关片段，深度分析经确认后会分批发送所选库的全部索引内容。
+
+<a href=".github/screenshots/zh-CN/knowledge.png"><img src=".github/screenshots/zh-CN/knowledge.png" alt="在 Atlas 工程知识库中搜索 Redis，按章节预览命中片段和原文行号" width="100%"></a>
+
+**内网部署**可在「设置 → 网络与隐私」选择「内网」并填写允许的服务地址。「离线」仅允许本机服务。索引保存在本机，未单独加密。无需安装 Embedding、Reranker 或向量数据库。查看[索引范围、数据去向和常见问题](docs/knowledge-0.4.0.md)。
+
 ### 开发版预览 · AI 助手
 
 运行 `dev-ai-0-4-0` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
@@ -161,6 +171,7 @@ npm run test:open-files       # 临时文件、启动参数和会话恢复
 npm run test:document-safety  # 未保存修改、外部冲突及批量保存
 npm run test:search           # 搜索范围、内容匹配和结果定位
 npm run test:ai               # 本机模拟模型、补全、审阅、多文档、图片与图表
+npm run test:knowledge        # 离线检索、索引同步、引用跳转、分批分析与网络限制
 npm run test:performance      # 大文档输入延迟和保存内容校验
 ```
 
@@ -181,7 +192,7 @@ npm run dist:mac -- --x64     # 仅 Intel Mac
 npm run dist:mac -- --arm64   # 仅 Apple Silicon Mac
 ```
 
-升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。维护者可从 `main` 手动运行 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml)，并行构建四个平台。默认只生成测试包，勾选创建草稿后还需手动发布。详见[发布指南](.github/RELEASE.zh-CN.md)。
+升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。在 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) 手动选择 `dev-ai-0-4-0` 可并行构建四个平台的测试包。开发分支只产出构建文件，只有 `main` 可选择创建发布草稿。详见[发布指南](.github/RELEASE.zh-CN.md)。
 
 </details>
 

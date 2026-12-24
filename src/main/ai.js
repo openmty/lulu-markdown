@@ -17,11 +17,11 @@ function string(value, max, optional = false) {
   check(typeof value === 'string' && value.length <= max && (optional || value.trim()));
   return value.trim();
 }
-function fields(input) {
+function fields(input,stored) {
   check(['ollama','compatible'].includes(input.kind));
   const id = string(input.id, 64);
   check(/^[\w-]+$/.test(id));
-  const profile = {id, kind:input.kind, endpoint:endpointFor(string(input.endpoint,1024)),
+  const profile = {id, kind:input.kind, endpoint:endpointFor(string(input.endpoint,1024),stored),
     model:string(input.model,200,true)};
   for (const [key,fallback] of Object.entries(aiTimeouts)) {
     const value = Number(input[key] ?? fallback);
@@ -45,7 +45,7 @@ async function secure(operation) {
   throw new AIError(secureError);
 }
 async function profileFor(input, config, saving) {
-  const profile = fields(input);
+  const profile = fields(input,config.profiles.some(p=>p.id===input.id&&p.endpoint===input.endpoint));
   const prior = config.profiles.find(p => p.id === profile.id &&
     p.endpoint === profile.endpoint && p.kind === profile.kind);
   let key = string(input.key ?? '',8192,true);

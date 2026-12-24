@@ -31,7 +31,7 @@ function Result({file, content, open, workspaces}) {
 
 // Keep the last query and filters while the panel is closed, but never keep a
 // stale result set. Reopening also picks up edits made outside the application.
-export function SearchOverlay({open, onClose, onOpenFile, workspaces, documents, tabs, activeTab}) {
+export function SearchOverlay({open, onClose, onOpenFile, workspaces, documents, tabs, activeTab,onKnowledge}) {
   const dialog = useRef(null);
   const input = useRef(null);
   const immediate = useRef(false);
@@ -170,6 +170,7 @@ export function SearchOverlay({open, onClose, onOpenFile, workspaces, documents,
               {value === 'filename' ? t('文件名') : t('文件内容')}
             </button>
           )}
+          <button type="button" data-mode="knowledge" className="scope-tab" onClick={()=>onKnowledge(query)}>{t('知识搜索')}</button>
         </div>
         <input ref={input} className="search-query" value={query} autoFocus
                placeholder={content ? t('搜索文件内容…') : t('搜索文件名…')}

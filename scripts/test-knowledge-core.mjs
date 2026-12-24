@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {KnowledgeStore} from '../src/main/knowledge-store.js';
+import {sections,terms,normalizeText} from '../src/main/knowledge-text.js';
+import {allowed,setNetwork} from '../src/main/network-policy.js';
+import {endpointFor,requestAI} from '../src/main/ai-client.js';
+
+test('Markdown hierarchy, fences, line numbers, CJK and programming identifiers',()=>{
+  const text='\uFEFF---\r\ntags: FDE\r\n---\r\n# 产品\r\n\r\n## 交付清单\r\n\r\n```py\r\n# not a heading\r\n```\r\n\r\n'+'交付物📦'.repeat(1100);
+  const {outline,chunks,metadata}=sections(text,'计划.md');
+  assert.deepEqual(outline.map(h=>[h.title,h.line]),[['产品',4],['交付清单',6]]);
+  assert.match(metadata,/FDE/);
+  assert.equal(chunks.at(-1).heading,'产品 › 交付清单');
+  const normalized=normalizeText(text);
+  for (const c of chunks) {
+    assert.equal(normalized.slice(c.start,c.start+c.body.length),c.body);
+    assert.equal(c.line,normalized.slice(0,c.start).split('\n').length);
+    assert.ok(c.body.length<=1550 && c.body.isWellFormed());
+  }
+  assert.ok(terms('数据库服务 HTTPRequestParser max_connections').includes('数据库'));
+  assert.ok(terms('getUserProfile').includes('profile'));
+  assert.ok(terms('用Java读取SQLServer数据').includes('sql'));
+  assert.ok(terms('max_connections').includes('connections'));
+});
+
+test('Durable scoped FTS, incremental edits, summaries, stale sources and non-destructive removal',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lulu-kb-'));
+  const location=path.join(dir,'index.db');
+  let store=new KnowledgeStore(location);
+  t.after(async()=>{store.close(); await fs.rm(dir,{recursive:true,force:true});});
+  const root=path.join(dir,'notes'),privateDoc=path.join(dir,'Private.md');
+  const file=path.join(root,'课程.md');
+  await fs.mkdir(path.join(root,'dist'),{recursive:true});
+  await fs.mkdir(path.join(root,'archive'));
+  await fs.writeFile(path.join(root,'dist','Bundle.md'),'Private build');
+  await fs.writeFile(path.join(root,'archive','hidden.txt'),'Private draft');
+  await fs.writeFile(path.join(root,'binary.md'),Buffer.from([0,0xFF]));
+  await fs.writeFile(privateDoc,'# Secret\n\n隔离案例 secretunique');
+  const original='# 主题\n\n## 数据库设计\n\n数据库连接池 getUserProfile max_connections\n\n## 演示\n\n검색 테스트 日本語 漢字';
+  await fs.writeFile(file,original);
+  const id=store.save({name:'A',sources:[root,file],exclude:'archive'});
+  const other=store.save({name:'B',sources:[privateDoc,file]});
+  await store.sync(id);
+  await store.sync(other);
+  assert.equal(store.library(id).failures.length,1);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM files').get().n,2);
+  assert.equal(store.documents([id]).length,1);
+  assert.equal(store.documents([id,other]).length,2);
+  const query=q=>store.search({ids:[id],query:q});
+  assert.equal(query('secretunique').length,0);
+  assert.equal(query('Private').length,0);
+  assert.equal(query('连接池')[0].line,3);
+  assert.equal(query('profile')[0].text,'Profile');
+  for (const q of ['검색','日本語','数据库','池','max_connections','"连接池" AND -name:']) assert.ok(query(q).length,q);
+  assert.equal(query('"()--').length,0);
+  assert.throws(()=>store.detail({ids:[id],file:privateDoc}));
+  const one=query('连接池')[0];
+  const privateId=store.search({ids:[other],query:'secretunique'})[0].id;
+  const extra=query('검색')[0].id;
+  let candidates=[];
+  store.adapters={
+    semantic:()=>[privateId,extra,extra,-1],
+    rerank:input=>{candidates=input.candidates;return [privateId,extra,extra];}
+  };
+  assert.deepEqual(query('连接池').map(row=>row.id),[extra,one.id]);
+  assert.ok(!candidates.some(row=>row.id===privateId));
+  store.adapters={semantic:()=>{throw Error('offline');},rerank:()=>null};
+  assert.deepEqual(query('连接池').map(row=>row.id),[one.id]);
+  store.adapters={};
+  const doc=store.detail({ids:[id],file});
+  assert.equal((await store.evidence({ids:[id],rows:[one.id],query:'连接池'}))[0].file,file);
+  await fs.writeFile(file,'新增开头\n\n'+original);
+  await assert.rejects(store.evidence({ids:[id],rows:[one.id],query:'连接池',adjacent:false}),/文件内容已变化/);
+  await assert.rejects(store.evidence({ids:[id],rows:[one.id],query:'连接池'}),/文件内容已变化/);
+  await store.sync(id);
+  assert.equal(query('连接池')[0].line,5);
+  assert.equal(query('连接池')[0].id,one.id);
+  assert.throws(()=>store.summarize({ids:[id],file,rev:doc.rev,summary:'OLD'}));
+  const current=store.detail({ids:[id],file});
+  store.summarize({ids:[id],file,rev:current.rev,summary:'queryalias'});
+  assert.equal(query('queryalias').length,1);
+  store.pause(id,true);
+  store.close();store=new KnowledgeStore(location);
+  assert.equal(store.library(id).paused,true);
+  assert.equal(query('queryalias').length,1);
+  store.pause(id,false);
+  await fs.writeFile(file,'# 改版\n\n新的文本');
+  await store.sync(id);
+  assert.equal(query('queryalias').length,0);
+  assert.equal(query('连接池').length,0);
+  const moved=path.join(root,'更名.mdx');
+  await fs.rename(file,moved);
+  await store.sync(id);
+  assert.equal(query('新的文本')[0].file,moved);
+  await fs.unlink(moved);
+  await store.sync(id);
+  assert.equal(store.documents([id]).length,0);
+  assert.equal(store.search({ids:[other],query:'secretunique'}).length,1);
+  store.remove(id);store.remove(other);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM fts').get().n,0);
+  assert.match(await fs.readFile(privateDoc,'utf8'),/secretunique/);
+});
+
+test('Network modes block before connecting, exact origins and local model compatibility',async()=>{
+  setNetwork({mode:'intranet',origins:['http://192.168.9.9:8080','https://ai.intra']});
+  assert.equal(endpointFor('http://192.168.9.9:8080/v1/'),'http://192.168.9.9:8080/v1');
+  assert.equal(allowed('https://ai.intra/assets'),true);
+  assert.equal(allowed('https://ai.intra.evil.example/'),false);
+  assert.equal(allowed('http://192.168.9.9:88'),false);
+  assert.throws(()=>setNetwork({mode:'intranet',origins:['http://192.168.9.9:8080/v1']}));
+  setNetwork({mode:'offline',origins:[]});
+  assert.equal(allowed('http://127.0.0.1:11434'),true);
+  assert.equal(allowed('https://ai.intra'),false);
+  assert.equal(allowed('file://server/remote.png'),false);
+  await assert.rejects(requestAI({endpoint:'https://ai.intra',model:'m'},'chat',[],new AbortController().signal,()=>{}),/网络模式/);
+  setNetwork({mode:'standard',origins:[]});
+  assert.throws(()=>endpointFor('http://192.168.9.9:8080/'));
+});

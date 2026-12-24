@@ -17,12 +17,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/zh-CN/editor-nord.png">
-  <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 正在编辑短链接服务设计文档，左侧是两个工作区，右侧是 Mermaid 流程图和带行号的 TypeScript 代码">
+  <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
 **[v0.1.1](CHANGELOG.md)** · 现在可以直接拖入 Markdown 文件，关闭标签后仍能从左侧列表找到它。搜索支持指定目录和未保存内容。大文档输入更流畅，保存前会检查磁盘上的文件是否已被改动。
 
-## 一篇技术文档，四种操作
+## 从查找资料到导出文档
 
 <table>
   <tr>
@@ -44,9 +44,21 @@
       <a href=".github/screenshots/zh-CN/tables-export.png"><img src=".github/screenshots/zh-CN/tables-export.png" alt="护眼主题中的行列工具、命中率公式和两种 DOCX 公式选项" width="100%"></a>
     </td>
     <td width="50%" valign="top">
+      <p><strong>跨文件定位到具体一行</strong></p>
+      <p>选择「文件内容」，设定范围和文件类型。点击高亮结果，直接跳到对应文件和行。</p>
+      <a href=".github/screenshots/zh-CN/search.png"><img src=".github/screenshots/zh-CN/search.png" alt="在全部工作区搜索 Redis，四份 Markdown 文件中的匹配内容按文件分组，标出行号和列号" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <p><strong>让图表跟着主题换色</strong></p>
       <p>支持 9 款主题和 5 种界面语言。Mermaid 图表自动适配主题，导出时使用适合打印的浅色。</p>
       <a href=".github/screenshots/zh-CN/themes.png"><img src=".github/screenshots/zh-CN/themes.png" alt="设置中的语言、主题色板、使用手册与引导入口" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>关掉标签，文件留在侧栏</strong></p>
+      <p>单独打开的文件关掉标签后仍可搜索。按 F1 查看「临时文件」，了解怎样只移除记录、保留原文件。</p>
+      <a href=".github/screenshots/zh-CN/guide.png"><img src=".github/screenshots/zh-CN/guide.png" alt="应用内使用手册显示当前版本，展开临时文件章节，说明关闭标签、移除记录与删除原文件的区别" width="100%"></a>
     </td>
   </tr>
 </table>
@@ -120,6 +132,7 @@ Lulu MD 使用 Electron 访问本地文件，React 构建界面。正文模式�
 
 ```sh
 npm run check:docs            # 核对版本号、更新记录和两份 README
+npm run screenshots           # 用隔离的示例工作区重拍中英文 README 截图
 npm test                      # 构建一次并运行全部回归和性能测试
 npm run build:app             # 生成桌面应用所需的界面和编辑器资源
 npm run smoke                 # 检查应用能否启动

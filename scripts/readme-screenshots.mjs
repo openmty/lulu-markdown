@@ -1,0 +1,217 @@
+// Run via npm run screenshots. Render the real application with isolated sample files.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as wait} from 'node:timers/promises';
+import electron from 'electron';
+
+const {app, dialog} = electron;
+const locale = process.argv[2];
+assert.ok(['zh-CN', 'en'].includes(locale));
+const root = fileURLToPath(new URL('../', import.meta.url));
+const profile = await fs.mkdtemp(path.join(root, 'build-output/readme-session-'));
+app.setPath('userData', profile);
+app.commandLine.appendSwitch('force-device-scale-factor', '1.5');
+app.disableHardwareAcceleration();
+
+const en = locale === 'en';
+const sample = await fs.readFile(path.join(root, '.github/examples', en ? 'short-links.en.md' : 'short-links.md'), 'utf8');
+const files = en ? {
+  '01 Design/Short links.md': sample,
+  '01 Design/Rate limits.md': '# Rate limits\n\nStore request counts in Redis for 60 seconds.\n\nUse a local limit if Redis is offline.',
+  '01 Design/Data model.md': '', '01 Design/Message queues.md': '',
+  '02 API reference/Create a link.md': '', '02 API reference/Error codes.md': '', '02 API reference/Bulk import.md': '',
+  '03 Operations/Configuration.md': '# Service configuration\n\n## Redis connection pool\n\nStart with 16 connections to Redis per instance.',
+  '04 Decisions/Storage.md': '',
+} : {
+  '01 设计文档/短链接缓存策略.md': sample,
+  '01 设计文档/请求限流.md': '# 请求限流\n\n使用 Redis 统计最近 60 秒的请求次数。\n\n当 Redis 不可用时，切换到本地限流。',
+  '01 设计文档/数据模型.md': '', '01 设计文档/消息队列.md': '',
+  '02 接口参考/创建短链接.md': '', '02 接口参考/错误码.md': '', '02 接口参考/批量导入.md': '',
+  '03 部署与运维/服务配置.md': '# 服务配置\n\n## Redis 连接池\n\n每个服务实例预留 16 个 Redis 连接。',
+  '04 设计决策/存储选型.md': '',
+};
+const note = en ? 'Review notes.md' : '评审记录.md';
+const checklist = en ? 'Launch checklist.md' : '上线清单.md';
+const atlas = path.join(profile,'Atlas');
+const notebook = path.join(profile,'Notebook');
+async function seed() {
+  const write = async (base, name, text) => {
+    const file = path.join(base,name);
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file, text || '# ' + path.parse(name).name);
+  };
+  for (const [file, text] of Object.entries(files)) await write(atlas,file,text);
+  for (const file of ['README.md','CHANGELOG.md']) await write(atlas,file);
+  for (const folder of en ? ['Reading','Talks','Weekly notes'] : ['读书笔记','技术分享','每周记录']) {
+    await write(notebook,folder+'/README.md');
+  }
+  await write(notebook, en ? 'Research.md' : '调研笔记.md',
+    en ? '# Research\n\nCompare Redis eviction policies under load.' : '# 调研笔记\n\n对比高负载下 Redis 的内存淘汰策略。');
+  for (const name of [note,checklist]) await write(profile, name);
+  await fs.writeFile(path.join(profile,'workspaces.json'), JSON.stringify([
+    {rootPath:atlas,name:en ? 'Atlas · Engineering' : 'Atlas · 工程文档'},
+    {rootPath:notebook,name:en ? 'Notebook' : '个人笔记'},
+  ]));
+}
+
+async function capture() {
+  await seed();
+  const ready = new Promise(resolve => app.once('browser-window-created',(_,win) => {
+    win.show = win.focus = () => {};
+    win.webContents.setBackgroundThrottling(false);
+    win.webContents.once('did-finish-load',()=>resolve(win));
+  }));
+  await import('../src/main/index.js');
+  const win = await ready;
+  const wc = win.webContents;
+  const run = js => wc.executeJavaScript(js);
+  const click = selector => run('q('+JSON.stringify(selector)+').click()');
+  const fill = (selector, value) => run('fill('+JSON.stringify(selector)+','+JSON.stringify(value)+')');
+  async function until(condition) {
+    for (let n=0;n<200;n++) {
+      if (await run(condition)) return;
+      await wait(50);
+    }
+    throw Error('Timed out waiting for '+condition+'\n'+await run('document.body.innerText.slice(0,500)'));
+  }
+  async function theme(id) {
+    await click('[data-action=settings]');
+    await until('!!q(".theme-list")');
+    await click('[data-theme-id='+id+']');
+    await until('document.documentElement.dataset.theme==="'+id+'" && !q(".mermaid-diagram[data-rendered=pending]")');
+    await click('.settings-dialog header button');
+    await until('!q("dialog")');
+  }
+
+  // Keep all captures in memory until every view has rendered and passed its checks.
+  const shots = new Map();
+  async function shot(name, region) {
+    await run('document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))');
+    await wc.capturePage(undefined,{stayHidden:true});
+    await wait(350);
+    assert.equal(await run('document.documentElement.lang'),locale);
+    assert.ok(!await run('!!q(".document-loading, .toast.error, .mermaid-diagram[data-rendered=pending]")'));
+    const rect = region && await run('q('+JSON.stringify(region)+').getBoundingClientRect().toJSON()');
+    const image = await wc.capturePage(rect && {
+      x:Math.floor(rect.x), y:Math.floor(rect.y), width:Math.ceil(rect.width), height:Math.ceil(rect.height),
+    },{stayHidden:true});
+    assert.ok(!image.isEmpty(),name);
+    shots.set(name,image.toPNG());
+    console.log(locale,name,image.getSize());
+  }
+
+  win.setContentSize(1200,890);
+  await run(`
+    window.q=s=>document.querySelector(s);
+    window.all=s=>[...document.querySelectorAll(s)];
+    window.fill=(s,value)=>{
+      const el=q(s);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);
+      el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));
+    };
+    window.item=name=>all(".tree-item").find(n=>n.querySelector(".tree-name").textContent===name);
+    true;
+  `);
+  await until('!!q(".tour-skip") && !!q(".dir-node")');
+  if (en) await fill('.locale-picker select', locale);
+  await click('.tour-skip');
+  dialog.showOpenDialog = async () => ({canceled:false,filePaths:[note,checklist].map(name=>path.join(profile,name))});
+  await click('[data-action=open-file]');
+  await until('all(".editor-tab").length===2 && !!q(".md-editable-host[aria-busy=false]")');
+  await click('.editor-tab.active .tab-close');
+  await until('all(".editor-tab").length===1 && all(".temporary-files .file-node").length===2');
+  const [design,article] = Object.keys(files)[0].split('/');
+  const [api,endpoint] = Object.keys(files)[4].split('/');
+  for (const name of [design,api,endpoint,article]) {
+    const row = 'item('+JSON.stringify(name)+')';
+    await until('!!'+row);
+    await run(row+'.click()');
+    if (name.endsWith('.md')) await until('q(".editor-tab.active .tab-name")?.textContent==='+JSON.stringify(name));
+  }
+  await until('!!q(".md-editable-host[aria-busy=false] .mermaid-diagram svg") && !!q(".md-formula")');
+  const height = await run('Math.round(q(".md-editable-host pre").getBoundingClientRect().bottom)+48');
+  win.setContentSize(1200,height);
+  await shot('editor-light');
+  await theme('nord');
+  await shot('editor-nord');
+
+  await theme('light');
+  await click('[data-action=search]');
+  await until('!!q(".search-query")');
+  await click('[data-mode=content]');
+  await fill('.file-mask-label input','*.md');
+  await fill('.search-query','Redis');
+  await until('all(".search-file").length===4 && all(".search-hit").length===8');
+  const visibleResults = await run('q(".search-filters select").selectedOptions[0].textContent + q(".search-results").innerText');
+  assert.ok(!visibleResults.includes(profile) && !visibleResults.includes('readme-session-'));
+  await shot('search','.search-overlay');
+  await click('.search-main-row .icon-btn');
+  await theme('rose');
+  await click('[data-action=settings]');
+  await until('all(".theme-choice").length===9');
+  await shot('themes','.settings-dialog');
+  await click('[data-page=guide]');
+  await until('!!q(".manual-version")');
+  const pkg = JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));
+  assert.equal(await run('q(".manual-version").textContent'),'v'+pkg.version);
+  await click('.manual details:first-child summary');
+  await click('.manual details:nth-child(2) summary');
+  await shot('guide','.settings-dialog');
+  await click('.settings-dialog header button');
+
+  await theme('dracula');
+  await click('.app-header > button');
+  await until('!q(".sidebar")');
+  win.setContentSize(1000,800);
+  await click('[data-action=mode]');
+  await until('!!q(".cm-content")');
+  await run(`
+    const view=q(".cm-content").cmTile.root.view;
+    const pos=view.state.doc.toString().indexOf("redis.get(code)");
+    view.focus();
+    view.dispatch({selection:{anchor:pos,head:pos+15}});
+    true;
+  `);
+  await until('!!q(".context-tools select")');
+  await shot('source');
+  await click('[data-action=mode]');
+  await until('!!q(".md-editable-host[aria-busy=false] .md-formula")');
+  await theme('eye');
+  win.setContentSize(1000,768);
+  await run(`
+    const host=q(".md-editable-host"), cell=q("tbody td:nth-child(2)");
+    host.focus();
+    getSelection().setBaseAndExtent(cell.firstChild,0,cell.firstChild,5);
+    true;
+  `);
+  await until('!!q("[data-table=rowAbove]")');
+  await run('host.scrollTop=host.scrollHeight; getSelection().removeAllRanges(); true');
+  await click('[popovertarget=docx-options]');
+  await until('!!q("#docx-options:popover-open") && !!q("[data-table=rowAbove]")');
+  await shot('tables-export');
+  await click('[popovertarget=docx-options]');
+
+  await theme('dark');
+  win.setContentSize(1050,840);
+  await until('!!q(".mermaid-diagram svg .node")');
+  await run('host.scrollTop=0; q(".mermaid-diagram .node").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  await until('!!q(".diagram-editor .mw-svg-host .node")');
+  const original = await run('q(".diagram-editor textarea").value');
+  const changed = original.replace('flowchart LR','flowchart TD')
+    .replace('D --> E(回填缓存)','D -->|找到| E(回填缓存)\n    D -->|未找到| F(返回 404)')
+    .replace('D --> E(Fill cache)','D -->|Found| E(Fill cache)\n    D -->|Missing| F(Return 404)');
+  await fill('.diagram-editor textarea',changed);
+  await until('q(".diagram-editor .mw-svg-host")?.textContent.includes("404")');
+  await shot('mermaid','.diagram-editor');
+  const folder = path.join(root,'.github/screenshots',locale);
+  await fs.mkdir(folder,{recursive:true});
+  for (const [name,data] of shots) await fs.writeFile(path.join(folder,name+'.png'),data);
+}
+
+const timer = setTimeout(()=>app.exit(3),75000);
+app.whenReady().then(capture).then(()=>{
+  clearTimeout(timer);
+  app.exit(0);
+}).catch(err=>{console.error(err);app.exit(1);});

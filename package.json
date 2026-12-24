@@ -15,6 +15,7 @@
     "postinstall": "node scripts/ensure-electron.mjs",
     "version": "node scripts/release-docs.mjs --init",
     "check:docs": "node scripts/release-docs.mjs",
+    "screenshots": "npm run build:app && electron scripts/readme-screenshots.mjs zh-CN && electron scripts/readme-screenshots.mjs en",
     "start": "electron .",
     "dev": "npm run build:app && electron .",
     "build": "node scripts/build.mjs",

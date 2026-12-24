@@ -17,12 +17,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/en/editor-nord.png">
-  <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD showing two local workspaces alongside a short link design document with a Mermaid flowchart and numbered TypeScript code">
+  <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
 **[v0.1.1](CHANGELOG.md)** · Drop a Markdown file into Lulu MD and find it in the sidebar even after you close its tab. Search a specific folder or include unsaved edits. Typing in long documents is faster, and the editor checks for external changes before saving.
 
-## Inside a design document
+## Explore the editor
 
 <table>
   <tr>
@@ -44,9 +44,21 @@
       <a href=".github/screenshots/en/tables-export.png"><img src=".github/screenshots/en/tables-export.png" alt="Table controls, a rendered hit rate formula, and the DOCX equation menu" width="100%"></a>
     </td>
     <td width="50%" valign="top">
+      <p><strong>Find a line across files</strong></p>
+      <p>Search file contents, pick a scope and filter by extension. Click a highlighted result to open the file at that line.</p>
+      <a href=".github/screenshots/en/search.png"><img src=".github/screenshots/en/search.png" alt="Search results for Redis in four Markdown files, grouped by file with line and column numbers" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <p><strong>Match diagrams to your theme</strong></p>
       <p>Choose from nine themes and five UI languages. Mermaid labels, edges, and nodes adapt to the editor. Exports keep a light palette for print.</p>
       <a href=".github/screenshots/en/themes.png"><img src=".github/screenshots/en/themes.png" alt="Appearance settings with nine theme swatches and a language selector" width="100%"></a>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>Keep files in the sidebar</strong></p>
+      <p>Close a tab and reopen the file from the sidebar. Press F1 to learn how to remove an entry while keeping the original file.</p>
+      <a href=".github/screenshots/en/guide.png"><img src=".github/screenshots/en/guide.png" alt="The built-in guide showing the app version and the Temporary files section" width="100%"></a>
     </td>
   </tr>
 </table>
@@ -122,6 +134,7 @@ Electron handles local files and React drives the UI. The visual editor renders 
 
 ```sh
 npm run check:docs            # Check version, changelog and both READMEs
+npm run screenshots           # Refresh both README galleries using isolated sample files
 npm test                      # Build once and run all checks and benchmarks
 npm run build:app             # Bundle renderer and editor assets
 npm run smoke                 # App startup

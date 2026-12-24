@@ -25,7 +25,13 @@ npm 会同步更新 `package.json` 和 `package-lock.json`。[文档脚本](scri
 
 更新记录可按主题分组。用户需要额外操作时，写清楚操作入口和结果。无变化的章节无需改写。
 
-## 3. 验证并发布
+## 3. 重拍中英文界面
+
+在有图形桌面的环境中运行 `npm run screenshots`。命令会构建当前源码，用独立的 Electron 配置打开示例工作区，更新 [.github/screenshots](.github/screenshots) 下的简体中文和英文截图。
+
+检查两份 README 的浅色和深色首图，以及六张功能图。核对工具栏、临时列表、搜索结果和手册版本，确认图片与文字相符、无个人路径。将截图与 README 一起提交。
+
+## 4. 验证并发布
 
 ```sh
 npm run check:docs

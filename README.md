@@ -20,7 +20,7 @@
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
-**[v0.3.0](CHANGELOG.md) 开发预览** · 边写边补全，逐条核对全文审阅建议。用 `@` 引用多篇笔记，或从截图提取表格、公式和 Mermaid。[查看用法](docs/ai-0.3.0.md)。正式下载仍以发布页为准。
+**[v0.4.0](CHANGELOG.md) 开发预览** · 延续 0.3.0 的智能补全、全文审阅和多文档引用。可在 GitHub Actions 中选择开发分支构建四个平台的测试包。正式下载仍以发布页为准。
 
 ## 从查找资料到导出文档
 
@@ -105,7 +105,7 @@ D -->|未找到| F(返回 404)
 
 ### 开发版预览 · AI 助手
 
-运行 `dev-ai-0-3-0` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
+运行 `dev-ai-0-4-0` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
 
 <img src=".github/screenshots/zh-CN/ai-review.png" width="100%" alt="Lulu MD 在短链接文档旁展示两条全文审阅建议，可定位、忽略或采纳。回复来自本机模拟服务">
 

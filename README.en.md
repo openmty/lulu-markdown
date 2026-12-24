@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.3.0](CHANGELOG.md) development preview** · Get suggestions as you type, review individual changes and use `@` to attach notes. Extract tables, equations and Mermaid from screenshots. The download link points to the latest published release.
+**[v0.4.0](CHANGELOG.md) development preview** · Includes inline completion, document review and multi-file references from 0.3.0. Select this branch in GitHub Actions to build test packages for all four targets. The download link points to the latest published release.
 
 ## Explore the editor
 
@@ -107,7 +107,7 @@ Click **Apply** to see the new branch. Switch to source mode to find the same tw
 
 ### Development preview · AI assistant
 
-Run `dev-ai-0-3-0` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
+Run `dev-ai-0-4-0` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
 
 <img src=".github/screenshots/en/ai-review.png" width="100%" alt="Lulu MD showing two review suggestions beside a document about short links, with controls to locate, dismiss or accept each change">
 

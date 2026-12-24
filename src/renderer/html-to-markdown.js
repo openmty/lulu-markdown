@@ -1,7 +1,8 @@
 import { t } from '../shared/i18n.js';
 import { formulaSyntax } from '../shared/formulas.js';
 import MarkdownIt from 'markdown-it';
-import { imageSyntax, imageWidth } from '../shared/markdown-images.js';
+import { codeDelimiter } from '../editor/markdown-commands.js';
+import { imageSyntax, imageWidth, previewImageUrl } from '../shared/markdown-images.js';
 
 // Use the same Markdown parser as export. Accept the editor's underline
 // and line break tags without loading arbitrary HTML into the editor.
@@ -51,9 +52,7 @@ function prepare(host, filePath, workspacePath) {
     if (!src || /^(?:https?:|data:)/i.test(src)) continue;
     img.dataset.path = src;
     try {
-      const path = filePath.replace(/\\/g, '/');
-      const local = src.startsWith('/') && workspacePath ? workspacePath.replace(/\\/g, '/') + src : src;
-      img.src = new URL(/^[a-z]:\//i.test(local) ? 'file:///' + local : local, 'file://' + (path.startsWith('/') ? '' : '/') + path).href;
+      img.src = previewImageUrl(src,filePath,workspacePath);
     } catch { /* Keep the original Markdown path. */ }
   }
 }
@@ -95,7 +94,15 @@ function inline(node) {
   if (type === 'img') return imageText(node);
   if (node.dataset.src && node.classList.contains('mermaid-diagram')) return blockText(node);
   const text = children(node);
-  if (type === 'a') return '[' + text.replace(/]/g, '\\]') + '](' + destination(node.getAttribute('href')) + ')';
+  if (type === 'a') {
+    const title = node.title ? ' "' + node.title.replace(/["\\]/g, '\\$&') + '"' : '';
+    return '[' + text.replace(/]/g, '\\]') + '](' + destination(node.getAttribute('href')) + title + ')';
+  }
+  if (type === 'code' && text.includes('`')) {
+    const ticks = codeDelimiter(text,1);
+    const pad = /^`|`$|^ .* $/.test(text) ? ' ' : '';
+    return ticks + pad + text + pad + ticks;
+  }
   const mark = { strong: '**', b: '**', i: '*', em: '*', del: '~~', strike: '~~', s: '~~', code: '`' }[type];
   if (mark && text.trim()) return text.replace(/^(\s*)([\s\S]*?)(\s*)$/, '$1' + mark + '$2' + mark + '$3');
   if (type === 'u' && text) return '<u>' + text + '</u>';
@@ -107,14 +114,15 @@ function inline(node) {
 
 function imageText(img) {
   const src = img.dataset.path || img.getAttribute('src') || '';
+  const caption = img.dataset.originalTitle ?? img.title;
   const width = imageWidth(img.getAttribute('width'));
   const escape = md.utils.escapeHtml;
   if (width) {
-    const title = img.title ? ' title="' + escape(img.title) + '"' : '';
+    const title = caption ? ' title="' + escape(caption) + '"' : '';
     return '<img src="' + escape(src) + '" alt="' + escape(img.alt) + '"' +
       title + ' width="' + width + '">';
   }
-  const title = img.title ? ' "' + img.title.replace(/["\\]/g, '\\$&') + '"' : '';
+  const title = caption ? ' "' + caption.replace(/["\\]/g, '\\$&') + '"' : '';
   return '![' + img.alt.replace(/]/g, '\\]') + '](' + destination(src) + title + ')';
 }
 
@@ -160,7 +168,7 @@ function blockText(el) {
   if (type === 'pre') {
     const lang = el.querySelector('code')?.className.match(/language-(\S+)/)?.[1] || '';
     const body = codeText(el).replace(/\n$/, '');
-    const ticks = '`'.repeat(Math.max(3, ...Array.from(body.matchAll(/`+/g), m => m[0].length + 1)));
+    const ticks = codeDelimiter(body);
     return ticks + lang + '\n' + body + '\n' + ticks;
   }
   if (type === 'table') {
@@ -188,13 +196,64 @@ function blockText(el) {
   return (/^h[1-6]$/.test(type) ? '#'.repeat(+type[1]) + ' ' : '') + text;
 }
 
-export function serialize(host, visit) {
+// A keystroke normally touches one top-level block. Keep the rest of the
+// document in Markdown form rather than walking all text, KaTeX and tables.
+export function createSerializer(host) {
+  const cache = new WeakMap();
+  let nodes = blockNodes(host);
+  for (const node of nodes) {
+    const saved = original.get(node);
+    if (saved) cache.set(node,saved.raw);
+  }
+  function invalidate(target) {
+    if (target === host) {
+      nodes = undefined;
+      return;
+    }
+    while (target && target.parentNode !== host) target = target.parentNode;
+    if (!target) return;
+    if (target.nodeType === 3) nodes = undefined;
+    cache.delete(target);
+  }
+  function changed(records) {
+    for (const record of records) {
+      invalidate(record.target);
+      if (record.target === host) for (const node of record.addedNodes) cache.delete(node);
+    }
+  }
+  const observer = new MutationObserver(changed);
+  observer.observe(host,{subtree:true,childList:true,characterData:true,attributes:true,
+    attributeFilter:['href','src','title','alt','class','style','start','width','data-src','data-path','data-math']});
+  // Toggling a checkbox changes a DOM property, not its HTML attribute.
+  const toggle = event => { if (event.target.type === 'checkbox') invalidate(event.target); };
+  host.addEventListener('input',toggle,true);
+  return {
+    read() {
+      changed(observer.takeRecords());
+      nodes ??= blockNodes(host);
+      return serialize(host,undefined,nodes,cache);
+    },
+    destroy() {
+      observer.disconnect();
+      host.removeEventListener('input',toggle,true);
+    },
+  };
+}
+
+function blockNodes(host) {
+  return Array.from(host.childNodes).filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.data.trim()));
+}
+
+export function serialize(host, visit, nodes = blockNodes(host), cache) {
   let offset = 0;
-  const nodes = Array.from(host.childNodes).filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.data.trim()));
   return nodes.map((node, index) => {
     const saved = original.get(node);
-    const text = node.nodeType === 3 ? escapes(node.data) : blockText(node);
-    const body = saved && saved.canonical === text ? saved.raw : text;
+    let body = cache?.get(node);
+    if (body === undefined) {
+      const text = node.nodeType === 3 ? escapes(node.data) : blockText(node);
+      body = saved && saved.canonical === text ? saved.raw : text;
+      cache?.set(node,body);
+    }
     const separator = index < nodes.length - 1 ? saved?.after || '\n\n' : saved?.after || '';
     const before = saved?.before || '';
     if (visit) {

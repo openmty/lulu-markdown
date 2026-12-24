@@ -31,11 +31,11 @@ export function getTinaBridge() {
   return tinaLazy.promise;
 }
 export async function parseMDX() {
-  const [p] = await tinaLazy.promise;
+  const [p] = await getTinaBridge();
   return p.parseMDX;
 }
 export async function serializeMDX() {
-  const [, s] = await tinaLazy.promise;
+  const [, s] = await getTinaBridge();
   return s.serializeMDX;
 }
 

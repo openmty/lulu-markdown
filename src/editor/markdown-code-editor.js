@@ -254,6 +254,7 @@ export function createMarkdownCodeEditor({
     },
     focus: () => view.focus(),
     destroy() {
+      clearTimeout(tinaTimer);
       document.removeEventListener('lulu-language', updateLanguage);
       view.destroy();
     },

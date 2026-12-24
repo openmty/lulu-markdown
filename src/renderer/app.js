@@ -141,8 +141,9 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
       ? t('删除文件“{name}”？此操作不可撤销。', {name:node.name})
       : t('删除目录“{name}”及其全部内容？此操作不可撤销。', {name:node.name});
     if (!window.confirm(message)) return;
-    const result = await api.fsDelete(nodePath);
-    if (result.ok) { onDeleted(nodePath); show(t('已删除'), 'success'); onRefresh(); }
+    const result = await onDeleted(nodePath);
+    if (result.canceled) return;
+    if (result.ok) { show(t('已删除'), 'success'); onRefresh(); }
     else show(t('删除失败') + ' · ' + result.error, 'error');
   };
 
@@ -219,7 +220,25 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
   );
 }
 
-function WorkspacePanel({ workspaces, temporaryFiles, activeTabId, onRemoveTemporary, onDeleted, onOpenFile, onRemoveWorkspace, onWorkspaceName, onPathChange, show, folderTargets, onLocated }) {
+// File content changes on every keystroke. The tree only needs paths, names
+// and the active tab. Event handlers still need the latest editor buffers.
+function useTreeAction(handler) {
+  const current = useRef(handler);
+  React.useLayoutEffect(() => { current.current = handler; },[handler]);
+  return useCallback((...args) => current.current(...args),[]);
+}
+
+const WorkspacePanel = React.memo(WorkspaceTree,(prev,next) => {
+  for (const key of Object.keys(next)) {
+    if (key !== 'temporaryFiles' && prev[key] !== next[key]) return false;
+  }
+  return prev.temporaryFiles.length === next.temporaryFiles.length && next.temporaryFiles.every((file,i) => {
+    const old = prev.temporaryFiles[i];
+    return file.id === old.id && file.path === old.path && file.name === old.name;
+  });
+});
+
+function WorkspaceTree({ workspaces, temporaryFiles, activeTabId, onRemoveTemporary, onDeleted, onOpenFile, onRemoveWorkspace, onWorkspaceName, onPathChange, show, folderTargets, onLocated }) {
   const [expanded, setExpanded] = useState({});
   const [dirCache, setDirCache] = useState({});
   const [wsMenuOpen, setWsMenuOpen] = useState(null);
@@ -468,17 +487,18 @@ function WorkspacePanel({ workspaces, temporaryFiles, activeTabId, onRemoveTempo
   );
 }
 
-function MarkdownPreview({ content, onContentChange, filePath, workspacePath, editor, onReady, editDiagram, editFormula }) {
+function MarkdownPreview({ content, onContentChange, filePath, workspacePath, editor, onReady, onFailure, editDiagram, editFormula }) {
   const hostRef = useRef(null);
   const [progress, setProgress] = useState({ stage: t('正在排版正文'), percent: 15 });
   const [image, setImage] = useState(null);
   React.useLayoutEffect(() => {
     const host = hostRef.current;
     let disposed = false, ready = false, frame;
+    const fail = error => { if (!disposed) onFailure(error); };
     const refresh = () => {
       if (!ready) return;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => finishPreview(host));
+      frame = requestAnimationFrame(() => finishPreview(host).catch(fail));
     };
     let handle;
     async function initialize() {
@@ -491,14 +511,15 @@ function MarkdownPreview({ content, onContentChange, filePath, workspacePath, ed
       await finishPreview(host, state => { if (!disposed) setProgress(state); });
     }
     editor.current = null;
+    setProgress({stage:t('正在排版正文'),percent:15});
+    setImage(null);
     initialize()
-      .catch(err => console.error('预览加载失败', err))
-      .finally(() => {
+      .then(() => {
         if (disposed) return;
         ready = true;
         editor.current = handle;
         setProgress(null);
-      });
+      }).catch(fail);
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
@@ -506,7 +527,7 @@ function MarkdownPreview({ content, onContentChange, filePath, workspacePath, ed
       handle?.destroy();
       editor.current = null;
     };
-  }, [editor, onContentChange, filePath, workspacePath]);
+  }, [editor, onContentChange, filePath, workspacePath, onFailure]);
 
   React.useLayoutEffect(() => {
     if (!progress && editor.current) onReady(editor.current);
@@ -643,10 +664,11 @@ function App() {
   const openTabs = useMemo(() => documents.filter(item => !item.closed), [documents]);
   const temporaryFiles = useMemo(() => documents.filter(item => item.temporary), [documents]);
   const [activeTabId, setActiveTabId] = useState(null);
+  const latest = useRef({documents,activeTabId});
+  React.useLayoutEffect(() => { latest.current = {documents,activeTabId}; },[documents,activeTabId]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [viewMode, setViewMode] = useState('preview');
-  const [editorContent, setEditorContent] = useState('');
   const { toast, show, clear: clearToast } = useToast();
   const editorRef = useRef(null);
   const change = updates => {
@@ -663,6 +685,10 @@ function App() {
     }
   }, [page, prefs, show]);
   const pendingSelection = useRef(null);
+  const previewFailed = useCallback(error => {
+    setViewMode('code');
+    show(t('正文渲染失败，已切换到源码模式') + ' · ' + error.message,'error');
+  },[show]);
   const [diagram, setDiagram] = useState(null);
   const [formula, setFormula] = useState(null);
   const [warning, setWarning] = useState(null);
@@ -722,14 +748,14 @@ function App() {
   }, [show]);
 
   const addWorkspace = useCallback(async () => {
-    const result = await api.workspaceAdd(workspaces.map((w) => w.rootPath));
+    const result = await api.workspaceAdd().catch(err=>({ok:false,error:err.message}));
     if (result.ok) {
       locateFolders([result]);
       if (result.duplicate) show(t('该工作区已经添加过了'), 'info');
     } else if (!result.canceled) {
       show(t('添加工作区失败') + ' · ' + result.error, 'error');
     }
-  }, [show, workspaces, locateFolders]);
+  }, [show, locateFolders]);
 
   const removeWorkspace = useCallback(async (rootPath) => {
     const result = await api.workspaceRemove(rootPath);
@@ -761,7 +787,6 @@ function App() {
     });
     if (!requestId.current && active) {
       setActiveTabId(active.id);
-      setEditorContent(active.content);
     }
   },[]);
   const restoring = useTemporarySession(temporaryFiles,activeTabId,restoreFiles,show);
@@ -787,7 +812,6 @@ function App() {
         setDocuments(prev => prev.map(tab => tab.id === existing.id ? {...tab,temporary:true} : tab));
       }
       setActiveTabId(existing.id);
-      setEditorContent(existing.content);
       locate(existing);
       return;
     }
@@ -799,32 +823,46 @@ function App() {
       show(t('无法打开 {name}', {name}) + ' · ' + result.error, 'error');
       return;
     }
-    const tab = fileTab(existing?.path ?? filePath,name,result.text,temporary || !!existing?.temporary,existing?.id);
-    setDocuments(prev => existing ? prev.map(item => item.id === existing.id ? tab : item) : [...prev,tab]);
+    // A session restore, rename or removal may have finished during the read.
+    const current = latest.current.documents.find(item => pathKey(item.path) === key);
+    if (existing && current?.id !== existing.id) return;
+    if (current && !current.closed) {
+      setActiveTabId(current.id);
+      locate(current);
+      return;
+    }
+    const tab = fileTab(current?.path ?? filePath,name,result,temporary || !!current?.temporary,current?.id);
+    setDocuments(prev => current ? prev.map(item => item.id === current.id ? tab : item) : [...prev,tab]);
     setActiveTabId(tab.id);
-    setEditorContent(result.text);
     locate(tab);
   }, [documents, activeTabId, reveal, show]);
 
-  function applyClose(next) {
+  function applyClose(next, active = activeTabId) {
     setDocuments(next);
-    if (!activeTabId || next.some(tab => !tab.closed && tab.id === activeTabId)) return;
+    if (!active || next.some(tab => !tab.closed && tab.id === active)) return;
     const last = next.findLast(tab => !tab.closed);
     setActiveTabId(last?.id ?? null);
-    setEditorContent(last?.content ?? '');
   }
   function closeTab(tabId, {removeFromList = false} = {}) {
     const tab = documents.find(item => item.id === tabId);
     if (!tab) return;
-    if (tab.temporary && tab.dirty && !window.confirm(t('“{name}”有未保存的更改，确定放弃更改并关闭？',{name:tab.name}))) return;
+    if (tab.dirty && !window.confirm(t('“{name}”有未保存的更改，确定放弃更改并关闭？',{name:tab.name}))) return;
     applyClose(tab.temporary && !removeFromList
       ? documents.map(item => item === tab ? closedTemporaryFile(tab) : item)
       : documents.filter(item => item !== tab));
   }
-  function onDeleted(file) {
+  async function onDeleted(file) {
     const key = pathKey(file);
-    const next = documents.filter(tab => !tab.temporary || (pathKey(tab.path) !== key && !pathKey(tab.path).startsWith(key + '/')));
-    if (next.length !== documents.length) applyClose(next);
+    const affected = documents.filter(tab => pathKey(tab.path) === key || pathKey(tab.path).startsWith(key + '/'));
+    if (affected.some(tab => tab.dirty) && !window.confirm(t('所选项目包含未保存的更改，仍要放弃更改并删除吗？'))) return {canceled:true};
+    const result = await api.fsDelete(file).catch(error => ({ok:false,error:error.message}));
+    if (result.ok && affected.length) {
+      // A slow directory deletion must not discard edits made while waiting.
+      const {documents:current,activeTabId:active} = latest.current;
+      const next = current.filter(tab => !affected.includes(tab));
+      applyClose(next,active);
+    }
+    return result;
   }
 
   const selectTab = useCallback((tabId) => {
@@ -833,12 +871,10 @@ function App() {
     const tab = openTabs.find((t) => t.id === tabId);
     if (!tab) return;
     setActiveTabId(tabId);
-    setEditorContent(tab.content);
   }, [openTabs]);
 
   const updateContent = useCallback((value) => {
     setWarning(null);
-    setEditorContent(value);
     setDocuments((prev) =>
       prev.map((t) => t.id === activeTabId ? { ...t, content: value, dirty: value !== t.savedContent } : t),
     );
@@ -853,38 +889,56 @@ function App() {
       .sort((a, b) => b.length - a.length)[0];
   }, [activeTab?.path, workspaces]);
 
-  const saveActive = useCallback(async () => {
-    if (!activeTab) return;
-    const result = await api.fsWriteFile(activeTab.path, activeTab.content);
-    if (result.ok) {
-      setDocuments((prev) =>
-        prev.map((t) => t.id === activeTab.id ? { ...t, savedContent: activeTab.content, dirty: t.content !== activeTab.content } : t),
-      );
-      show(t('已保存'), 'success');
-    } else {
-      show(t('保存失败') + ' · ' + result.error, 'error');
-    }
-  }, [activeTab, show]);
-
-  const saveAs = useCallback(async () => {
-    if (!activeTab) return;
-    const result = await api.fsSaveAs(activeTab.content);
-    if (result.ok) {
-      const name = result.path.split(/[\\/]/).pop();
+  const [saving,setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const saveOne = useCallback(async (tab,as = false) => {
+    const {path,content,id,revision} = tab;
+    try {
+      const bytes = tab.bom + (tab.eol === '\n' ? content : content.replace(/\n/g,tab.eol));
+      const others = as ? latest.current.documents.filter(t => t.id !== id && !t.closed).map(t => t.path) : [];
+      let result = as ? await api.fsSaveAs(bytes,others) : await api.fsWriteFile(path,bytes,revision);
+      if (result.conflict) {
+        if (!window.confirm(t('“{name}”已被其他程序修改或删除。要用编辑器中的内容覆盖磁盘文件吗？',{name:tab.name}))) return false;
+        // Check the confirmed revision again, in case it changed during the prompt.
+        result = await api.fsWriteFile(path,bytes,result.revision);
+      }
+      if (result.canceled) return false;
+      if (!result.ok) throw Error(result.error || t('文件内容已变化，请重试'));
+      const name = as ? result.path.split(/[\\/]/).pop() : tab.name;
       setDocuments(prev => {
-        const target = prev.find(t => t.closed && pathKey(t.path) === pathKey(result.path));
-        return prev.filter(t => t !== target).map(t => t.id === activeTab.id
-          ? { ...t, path:result.path, name, temporary:t.temporary || !!target, savedContent:t.content, dirty:false }
-          : t);
+        const current = prev.find(t => t.id === id);
+        if (!current || current.closed || current.path !== path) return prev;
+        const target = as && prev.find(t => t.closed && pathKey(t.path) === pathKey(result.path));
+        return prev.filter(t => t !== target).map(t => t.id !== id ? t : {
+          ...t, path:as ? result.path : path, name, temporary:t.temporary || !!target,
+          revision:result.revision, savedContent:content, dirty:t.content !== content,
+        });
       });
-      show(t('已另存为 {name}',{name}), 'success');
-    } else if (!result.canceled) {
-      show(t('另存为失败') + ' · ' + (result.error || t('未知错误')), 'error');
+      if (as) show(t('已另存为 {name}',{name}),'success');
+      return true;
+    } catch (error) {
+      show(t(as ? '另存为失败' : '保存失败') + ' · ' + error.message,'error');
+      return false;
     }
-  }, [activeTab, show]);
+  },[show]);
+
+  const saveCurrent = useCallback(async as => {
+    if (!activeTab || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      if (await saveOne(activeTab,as) && !as) show(t('已保存'),'success');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  },[activeTab,saveOne,show]);
+  const saveActive = useCallback(() => saveCurrent(false),[saveCurrent]);
+  const saveAs = useCallback(() => saveCurrent(true),[saveCurrent]);
 
   // Close guard: main intercepts window close when tabs are dirty.
-  const [closeGuardOpen, setCloseGuardOpen] = useState(false);
+  const [closeGuardOpen, setCloseGuardOpen] = useState(null);
+  const closeDialog = useRef(null);
   const [insert, setInsert] = useState(null);
   const [exportProgress, setExportProgress] = useState(null);
   const exporting = useRef(false);
@@ -898,36 +952,43 @@ function App() {
     blocked:!!(restoring || insert || diagram || formula || closeGuardOpen || exportProgress),
   });
 
-  useEffect(() => {
-    api.onWindowClosing(() => { setSearchOpen(false); setPage(null); setCloseGuardOpen(true); });
-  }, []);
+  useEffect(() => api.onWindowClosing(action => {
+    setSearchOpen(false);
+    setPage(null);
+    setCloseGuardOpen(previous => previous || action || 'close');
+  }), []);
 
-  // Keep main informed of dirty tab count for the close guard.
-  useEffect(() => {
-    const count = openTabs.filter((t) => t.dirty).length;
-    if (typeof window.__luluSetDirtyTabs === 'function') window.__luluSetDirtyTabs(count);
-  }, [openTabs]);
+  React.useLayoutEffect(() => {
+    if (!closeGuardOpen) return;
+    const dialog = closeDialog.current;
+    dialog.showModal();
+    return () => dialog.close();
+  },[closeGuardOpen]);
 
-  const dirtyTabs = openTabs.filter((t) => t.dirty);
+  const dirtyTabs = openTabs.filter(t => t.dirty);
+  React.useLayoutEffect(() => {
+    api.setDirtyTabs(dirtyTabs.length);
+  },[dirtyTabs.length]);
 
-  const saveAll = useCallback(async () => {
-    let failed = 0;
-    for (const tab of openTabs) {
-      if (!tab.dirty) continue;
-      const result = await api.fsWriteFile(tab.path, tab.content);
-      if (result.ok) {
-        setDocuments((prev) => prev.map((t) => t.id === tab.id ? { ...t, savedContent: t.content, dirty: false } : t));
-      } else {
-        failed += 1;
+  async function saveAll() {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      let failed = 0;
+      for (const tab of dirtyTabs) if (!await saveOne(tab)) failed++;
+      const changed = latest.current.documents.some(tab => tab.dirty && !dirtyTabs.some(
+        saved => saved.id === tab.id && saved.content === tab.content && saved.path === tab.path));
+      if (!failed && !changed) await api.isCloseAllowed(closeGuardOpen);
+      else {
+        setCloseGuardOpen(null);
+        show(failed ? t('有 {n} 个文件保存失败',{n:failed}) : t('文件内容已变化，请重试'),'error');
       }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    setCloseGuardOpen(false);
-    if (failed === 0) {
-      api.isCloseAllowed();
-    } else {
-      show(t('有 {n} 个文件保存失败',{n:failed}), 'error');
-    }
-  }, [openTabs, show]);
+  }
 
   useEffect(() => {
     return api.onMenuAction(action => {
@@ -1021,6 +1082,11 @@ function App() {
     return () => window.removeEventListener('keydown', handler, true);
   }, [saveActive, saveAs, run, insert, diagram, formula, page, closeGuardOpen, addWorkspace, chooseFiles]);
 
+  const treeOpen = useTreeAction(openFile);
+  const treeDelete = useTreeAction(onDeleted);
+  const treeRemove = useTreeAction(id => closeTab(id,{removeFromList:true}));
+  const treeRename = useTreeAction(onWorkspaceName);
+  const treeMove = useTreeAction(onPathChange);
   const openLabel = t('打开文件') + (/Mac/.test(navigator.platform) ? ' (⌘O)' : ' (Ctrl+O)');
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -1066,8 +1132,8 @@ function App() {
                 }}>{label}</button>)}
             </div>
           </div>
-          <button className="btn" onClick={saveAs} title={t('另存为') + ' (Ctrl+Shift+S)'}>{t('另存为')}</button>
-          <button className="btn primary" onClick={saveActive} data-action="save" title={t('保存')}>
+          <button className="btn" disabled={!activeTab || saving} onClick={saveAs} title={t('另存为') + ' (Ctrl+Shift+S)'}>{t('另存为')}</button>
+          <button className="btn primary" disabled={!activeTab || saving} onClick={saveActive} data-action="save" title={t('保存')}>
             <Save size={14} /> {t('保存')}
           </button>
         </div>
@@ -1081,15 +1147,16 @@ function App() {
               className="sidebar"
             >
               <WorkspacePanel
+                locale={prefs.locale}
                 workspaces={workspaces}
                 temporaryFiles={temporaryFiles}
                 activeTabId={activeTabId}
-                onRemoveTemporary={id => closeTab(id,{removeFromList:true})}
-                onDeleted={onDeleted}
-                onOpenFile={openFile}
+                onRemoveTemporary={treeRemove}
+                onDeleted={treeDelete}
+                onOpenFile={treeOpen}
                 onRemoveWorkspace={removeWorkspace}
-                onWorkspaceName={onWorkspaceName}
-                onPathChange={onPathChange}
+                onWorkspaceName={treeRename}
+                onPathChange={treeMove}
                 show={show}
                 folderTargets={folderTargets}
                 onLocated={onLocated}
@@ -1169,14 +1236,14 @@ function App() {
             {activeTab ? (
               viewMode === 'code' ? (
                 <LuluMarkdownEditor key={activeTab.id}
-                  value={editorContent}
+                  value={activeTab.content}
                   onChange={updateContent}
                   mode="code"
                   onReady={onReady}
                 />
               ) : (
                 <div style={{ height: '100%', position: 'relative' }}>
-                  <MarkdownPreview onReady={onReady} editDiagram={setDiagram} editFormula={setFormula} key={activeTab.id} editor={editorRef} workspacePath={workspacePath} filePath={activeTab.path} content={editorContent} onContentChange={updateContent} />
+                  <MarkdownPreview onReady={onReady} onFailure={previewFailed} editDiagram={setDiagram} editFormula={setFormula} key={activeTab.id} editor={editorRef} workspacePath={workspacePath} filePath={activeTab.path} content={activeTab.content} onContentChange={updateContent} />
                   <div style={{ position: 'absolute', bottom: 12, right: 12,
                                 background: 'var(--panel)', border: '1px solid var(--border)',
                                 borderRadius: 6, padding: '4px 8px',
@@ -1209,7 +1276,7 @@ function App() {
       <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)}
                      onOpenFile={openFile} workspaces={workspaces} documents={documents} tabs={openTabs} activeTab={activeTab} />
 
-      {insert && <InsertDialog {...insert} sourcePath={activeTab?.path} onDone={data => {
+      {insert && <InsertDialog {...insert} sourcePath={activeTab?.path} workspacePath={workspacePath} onDone={data => {
         setInsert(null);
         if (data && activeTab?.id === insert.tabId) {
           setTimeout(() => editorRef.current?.execute(insert.kind, data), 0);
@@ -1226,8 +1293,8 @@ function App() {
       {exportProgress && <ExportProgress {...exportProgress} />}
       {toast && <div className={`toast ${toast.type}`}>{toast.message}</div>}
       {closeGuardOpen && (
-        <div className="close-guard-overlay">
-          <div className="close-guard-modal">
+          <dialog className="close-guard-modal" ref={closeDialog} aria-label={t('未保存的更改')}
+            onCancel={event => {event.preventDefault(); if (!saving) setCloseGuardOpen(null);}}>
             <h3>{t('未保存的更改')}</h3>
             <p>
               {t('有 {n} 个文件尚未保存。',{n:dirtyTabs.length})}
@@ -1243,18 +1310,17 @@ function App() {
               </ul>
             )}
             <div className="close-guard-actions">
-              <button className="btn" onClick={() => setCloseGuardOpen(false)}>
+              <button className="btn" disabled={saving} onClick={() => setCloseGuardOpen(null)}>
                 {t('取消')}
               </button>
-              <button className="btn" onClick={() => { setCloseGuardOpen(false); api.isCloseAllowed(); }}>
+              <button className="btn" disabled={saving} onClick={() => api.isCloseAllowed(closeGuardOpen)}>
                 {t('放弃更改')}
               </button>
-              <button className="btn primary" onClick={saveAll}>
+              <button className="btn primary" disabled={saving} onClick={saveAll}>
                 {t('全部保存')}
               </button>
             </div>
-          </div>
-        </div>
+          </dialog>
       )}
     </div>
   );

@@ -24,8 +24,12 @@ export function treeParent(file, workspaces) {
   return root + dir.slice(root.replace(/[\\/]$/,'').length);
 }
 
-export function fileTab(path, name, content, temporary, id = 'tab-' + crypto.randomUUID()) {
-  return {id,path,name,content,savedContent:content,dirty:false,temporary};
+export function fileTab(path, name, {text,revision}, temporary, id = 'tab-' + crypto.randomUUID()) {
+  // CodeMirror and rendered selection offsets both count LF as one character.
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const eol = text.match(/\r\n?|\n/)?.[0] || '\n';
+  const content = text.slice(bom.length).replace(/\r\n?/g,'\n');
+  return {id,path,name,revision,bom,eol,content,savedContent:content,dirty:false,temporary};
 }
 
 // Closing a tab keeps its sidebar position, but releases both editor buffers.
@@ -54,17 +58,19 @@ export function useTemporarySession(temporary, activeId, restore, show) {
   useEffect(() => {
     if (!restoring) return;
     let disposed = false;
+    async function restoreOne(file) {
+      const name = file.split(/[\\/]/).pop();
+      if (initial.closed.has(pathKey(file))) return closedTemporaryFile({path:file,name});
+      const result = await api.fsReadFile(file).catch(() => null);
+      if (result?.ok) return fileTab(file,name,result,true);
+    }
     async function load() {
       const files = [];
-      for (const file of initial.paths) {
-        const name = file.split(/[\\/]/).pop();
-        if (initial.closed.has(pathKey(file))) {
-          files.push(closedTemporaryFile({path:file,name}));
-          continue;
-        }
-        const result = await api.fsReadFile(file).catch(() => null);
+      // Preserve sidebar order and bound simultaneous IPC and disk reads.
+      for (let i=0;i<initial.paths.length;i+=4) {
+        const batch = await Promise.all(initial.paths.slice(i,i+4).map(restoreOne));
         if (disposed) return;
-        if (result?.ok) files.push(fileTab(file,name,result.text,true));
+        files.push(...batch.filter(Boolean));
       }
       const missing = initial.paths.length - files.length;
       if (missing) show(t('有 {n} 个临时文件无法读取，已跳过。',{n:missing}),'info');

@@ -36,16 +36,24 @@ function unmark(value) {
   return text;
 }
 
+export function codeDelimiter(text, minimum = 3) {
+  let size = minimum;
+  for (const match of text.matchAll(/`+/g)) size = Math.max(size,match[0].length+1);
+  return '`'.repeat(size);
+}
+
 function enclosingFence(doc, from, to) {
   let open;
-  for (const m of doc.matchAll(/^([`~]{3,})[^\n]*$/gm)) {
-    if (!open) open = m;
-    else if (m[0].trim() === open[1]) {
+  for (const m of doc.matchAll(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/gm)) {
+    if (!open) {
+      if (m.index > to) break;
+      if (m[1][0] === '`' && m[2].includes('`')) continue;
+      open = m;
+    } else if (!m[2].trim() && m[1].startsWith(open[1])) {
       const end = m.index + m[0].length;
       if (open.index <= from && to <= end) return [open.index, end, doc.slice(open.index + open[0].length + 1, m.index).replace(/\n$/, '')];
       open = null;
     }
-    if (m.index > to) break;
   }
 }
 
@@ -121,12 +129,16 @@ export function markdownEdit(doc, from, to, kind, data = {}) {
   }
   if (kind === 'code' || templates[kind]) {
     const body = selected || 'code';
-    const block = kind === 'code' ? '```\n' + body + '\n```' : templates[kind];
+    const fence = kind === 'code' ? codeDelimiter(body) : '';
+    const block = kind === 'code' ? fence + '\n' + body + '\n' + fence : templates[kind];
     if (kind !== 'code') to = from;
     const pre = from && doc[from - 1] !== '\n' ? '\n\n' : '';
     const post = doc[to] === '\n' ? '' : '\n\n';
     const insert = pre + block + post;
-    if (kind === 'code') return edit(from, to, insert, pre.length + 4, pre.length + 4 + body.length);
+    if (kind === 'code') {
+      const contentStart = pre.length + fence.length + 1;
+      return edit(from, to, insert, contentStart, contentStart + body.length);
+    }
     const pos = pre.length + (kind === 'table' ? 2 : kind === 'mermaid' ? block.indexOf('Start') : block.length + post.length);
     return edit(from, to, insert, pos, pos + (kind === 'table' ? 3 : kind === 'mermaid' ? 5 : 0));
   }

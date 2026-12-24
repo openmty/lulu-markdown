@@ -598,13 +598,10 @@
         align-items: center;
         justify-content: center;
       }
-      .close-guard-overlay {
-        position: fixed; inset: 0;
-        background: rgba(15, 23, 42, 0.32);
-        display: flex; align-items: center; justify-content: center;
-        z-index: 300;
-      }
+      .close-guard-modal::backdrop { background: rgba(15, 23, 42, 0.32); }
       .close-guard-modal {
+        margin: auto;
+        color: var(--text);
         background: var(--panel);
         border: 1px solid var(--border);
         border-radius: 10px;
@@ -659,13 +656,6 @@
   </head>
   <body>
     <div id="root"></div>
-    <script>
-      // Expose the dirty-tab-count setter to the app bundle so the renderer
-      // can keep the main-process close guard informed.
-      window.__luluSetDirtyTabs = function (count) {
-        if (window.lulu && window.lulu.setDirtyTabs) window.lulu.setDirtyTabs(count);
-      };
-    </script>
     <script src="./editor.js"></script>
 <script>window.__luluLazyScript = function(src){var sc=document.createElement("script");sc.src=src;document.head.appendChild(sc);};</script>
     <script type="module" src="./app.js"></script>

@@ -27,7 +27,6 @@ const APP_NAME = 'Lulu MD';
 
 let mainWindow = null;
 let dirtyTabCount = 0;
-let closeBlocked = false;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -52,10 +51,9 @@ function createWindow() {
 
   // Intercept window close so the renderer can confirm when tabs are dirty.
   mainWindow.on('close', (event) => {
-    if (dirtyTabCount > 0 && !closeBlocked) {
+    if (dirtyTabCount > 0) {
       event.preventDefault();
-      closeBlocked = true;
-      mainWindow.webContents.send('lulu:window-closing');
+      mainWindow.webContents.send('lulu:window-closing','close');
     }
   });
 
@@ -88,18 +86,25 @@ function registerMenuDismissIpc() {
   });
 }
 
+function reloadWindow(action) {
+  const contents = mainWindow?.webContents;
+  if (!contents || contents.isDestroyed()) return;
+  if (dirtyTabCount > 0) contents.send('lulu:window-closing',action);
+  else if (action === 'forceReload') contents.reloadIgnoringCache();
+  else contents.reload();
+}
+
 function registerCloseGuardIpc() {
   const { ipcMain } = electron;
-  ipcMain.handle('lulu:is-close-allowed', () => {
-    closeBlocked = false;
+  ipcMain.handle('lulu:is-close-allowed', ({sender},action) => {
+    if (sender !== mainWindow?.webContents) return false;
     dirtyTabCount = 0;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.close();
-    }
+    if (action === 'reload' || action === 'forceReload') reloadWindow(action);
+    else mainWindow.close();
     return true;
   });
-  ipcMain.on('lulu:set-dirty-tabs', (_event, count) => {
-    dirtyTabCount = typeof count === 'number' ? count : 0;
+  ipcMain.on('lulu:set-dirty-tabs', ({sender}, count) => {
+    if (sender === mainWindow?.webContents && Number.isInteger(count)) dirtyTabCount = count;
   });
 }
 
@@ -123,7 +128,8 @@ function buildMenu() {
       role('paste','粘贴'),role('delete','删除'),role('selectAll','全选'),
     ]},
     {label:t('视图'), submenu:[
-      role('reload','重新加载'),role('forceReload','强制重新加载'),separator,
+      {label:t('重新加载'),accelerator:'CmdOrCtrl+R',click:()=>reloadWindow('reload')},
+      {label:t('强制重新加载'),accelerator:'CmdOrCtrl+Shift+R',click:()=>reloadWindow('forceReload')},separator,
       role('togglefullscreen','切换全屏'),role('toggleDevTools','开发者工具'),
     ]},
     {label:t('帮助'), submenu:[

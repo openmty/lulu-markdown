@@ -1,0 +1,164 @@
+// Exercise the real application window, menus and IPC with an isolated profile.
+import electron from 'electron';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as wait} from 'node:timers/promises';
+
+const {app, dialog, Menu} = electron;
+const root = fileURLToPath(new URL('../',import.meta.url));
+const profile = await fs.mkdtemp(path.join(root,'build-output/document-safety-'));
+app.setPath('userData',profile);
+app.disableHardwareAcceleration();
+
+async function test() {
+  const dir = path.join(profile,'notes #100%');
+  const first = path.join(dir,'first.md');
+  const other = path.join(dir,'other.md');
+  await fs.mkdir(dir);
+  const original = '\uFEFFFirst\r\nNext\r\n';
+  await fs.writeFile(first,original);
+  await fs.writeFile(other,'Other');
+  const image=path.join(dir,'chart#1%20.png');
+  await fs.copyFile(path.join(root,'build-output/renderer/icons/icon.png'),image);
+  const picture = path.join(dir,'picture.md');
+  const pictureText = '![demo](chart%231%2520.png)\n\n![lost](missing.png "保留说明")\n\n[文档](file.md "提示") ``a`b`` test';
+  await fs.writeFile(picture,pictureText);
+  await fs.writeFile(path.join(profile,'workspaces.json'),JSON.stringify([{rootPath:dir,name:'Test'}]));
+  let win;
+  const loaded = new Promise(resolve => app.once('browser-window-created',(_,window) => {
+    win=window;
+    win.show=()=>{};
+    win.webContents.setBackgroundThrottling(false);
+    win.webContents.once('did-finish-load',resolve);
+    win.webContents.on('console-message',info=>{if(info.level==='error')console.error(info.message);});
+  }));
+  await import('../src/main/index.js');
+  await loaded;
+  const run = code => win.webContents.executeJavaScript(code);
+  const click = sel => run('q('+JSON.stringify(sel)+').click()');
+  async function until(code) {
+    for (let i=0;i<165;i++) {
+      if (await run(code)) return;
+      await wait(30);
+    }
+    throw Error(code+'\n'+await run('document.body.innerText.slice(0,500)'));
+  }
+  await run(`
+    window.q=s=>document.querySelector(s);
+    window.rows=s=>Array.from(document.querySelectorAll(s));
+    window.item=name=>rows('.file-node').find(n=>n.querySelector('.tree-name').textContent===name);
+    window.answer=false;
+    window.confirmations=[];
+    window.confirm=message=>{confirmations.push(message);return answer;};
+    window.edit=text=>q(".cm-content").cmTile.root.view.dispatch({changes:{from:0,insert:text}});
+    true
+  `);
+  await until('!!item("first.md") && !!q(".tour-skip")');
+  await click('.tour-skip');
+  await run('item("picture.md").click()');
+  await until('!!q(".md-editable-host[aria-busy=false] img")');
+  assert.ok(await run('q(".md-editable-host img").naturalWidth>0'),'special characters in the document path');
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[image]});
+  const picked=await run('lulu.chooseImage('+JSON.stringify(first)+')');
+  assert.equal(picked.url,'chart%231%2520.png');
+  await run(`
+    const p=q(".md-editable-host p:last-child");
+    q(".md-editable-host").focus();
+    getSelection().collapse(p.lastChild,p.lastChild.length);
+    document.execCommand("insertText",false,"!");
+    true;
+  `);
+  await until('!!q(".editor-tab.active .dirty")');
+  await click('[data-action=save]');
+  await until('!q(".editor-tab.active .dirty")');
+  assert.equal(await fs.readFile(picture,'utf8'),pictureText+'!');
+  console.log('Broken image warnings, link titles and inline code did not change the saved text');
+  await run(`
+    window.confirm=()=>true;
+    item("picture.md").querySelector(".tree-dots").click();
+  `);
+  await until('!!q(".node-menu-item.danger")');
+  await click('.node-menu-item.danger');
+  await until('!!q(".open-empty")');
+  await assert.rejects(fs.access(picture),{code:'ENOENT'});
+  // Simulate a failed preview dependency; the editor must retain the source.
+  await run(`
+    window.confirm=message=>{confirmations.push(message);return answer;};
+    window.realHighlight=window.Highlight;
+    window.Highlight=class {constructor(){throw Error("fixture: preview unavailable");}};
+    true
+  `);
+  await run('item("first.md").click()');
+  await until('!!q(".cm-content") && !!q(".toast.error") && !q(".document-loading")');
+  assert.equal(await run('q(".cm-content").cmTile.root.view.state.doc.toString()'),'First\nNext\n');
+  await run('window.Highlight=realHighlight;true');
+  await click('[data-action=mode]');
+  await until('!!q(".md-editable-host[aria-busy=false]")');
+  await click('[data-action=mode]');
+  await until('!!q(".cm-content")');
+  console.log('Deleting an open workspace file and recovery from preview failure passed');
+  assert.equal(await run('q(".cm-content").cmTile.root.view.state.doc.toString()'),'First\nNext\n');
+  await run('edit("Edited ");true');
+  await until('!!q(".editor-tab.active .dirty")');
+  // Prevent a broken guard from actually destroying our test window.
+  let unguarded=0;
+  win.on('close',e=>{if(!e.defaultPrevented){unguarded++;e.preventDefault();}});
+  const failures=[];
+  for(let i=0;i<2;i++){
+    win.close();
+    await wait(120);
+    if(unguarded || !await run('!!q(".close-guard-actions")')) {
+      failures.push('Unguarded close after '+i+' cancellations');
+      break;
+    }
+    await click('.close-guard-actions button');
+    await until('!q(".close-guard-actions")');
+  }
+  await click('.editor-tab .tab-close');
+  await wait(100);
+  if(!await run('!!q(".editor-tab.active .dirty") && confirmations.length===1')) {
+    failures.push('Closing a workspace tab discarded an edit');
+  }
+  assert.deepEqual(failures,[]);
+  const reload = Menu.getApplicationMenu().items.flatMap(item=>item.submenu?.items || []).find(item=>item.label==='重新加载');
+  reload.click();
+  await until('!!q(".close-guard-actions")');
+  await click('.close-guard-actions button');
+  await until('!!q(".editor-tab.active .dirty") && !q(".close-guard-actions")');
+  console.log('Repeated close, reload cancellation and dirty workspace tabs passed');
+  await run('item("other.md").click()');
+  await until('q(".editor-tab.active .tab-name")?.textContent==="other.md" && !!q(".cm-content")');
+  await run('edit("Second ");true');
+  await until('rows(".editor-tab .dirty").length===2');
+  dialog.showSaveDialog=async()=>({filePath:first,canceled:false});
+  await until('!q(".toast")');
+  await click('.document-actions .btn[title*=另存为]');
+  await until('!!q(".toast.error")');
+  assert.equal(await fs.readFile(first,'utf8'),original);
+  assert.equal(await run('rows(".editor-tab .dirty").length'),2);
+  console.log('Save As cannot overwrite another open document');
+  await fs.writeFile(other,'Externally modified');
+  await click('[data-action=save]');
+  await until('confirmations.length===2');
+  assert.equal(await fs.readFile(other,'utf8'),'Externally modified');
+  assert.equal(await run('rows(".editor-tab .dirty").length'),2);
+  win.close();
+  await until('!!q(".close-guard-actions")');
+  await click('.close-guard-actions .primary');
+  await until('!q(".close-guard-actions") && rows(".editor-tab .dirty").length===1');
+  assert.equal(await fs.readFile(first,'utf8'),'\uFEFFEdited First\r\nNext\r\n');
+  assert.equal(await fs.readFile(other,'utf8'),'Externally modified');
+  assert.equal(unguarded,0);
+  win.close();
+  await until('!!q(".close-guard-actions")');
+  await run('window.answer=true;true');
+  await click('.close-guard-actions .primary');
+  for(let i=0;i<120 && !unguarded;i++) await wait(40);
+  assert.equal(unguarded,1);
+  assert.equal(await fs.readFile(other,'utf8'),'Second Other');
+  console.log('External conflicts, failed Save All, retry and explicit overwrite passed');
+}
+const timer=setTimeout(()=>{console.error('Document safety timed out');app.exit(1);},45000);
+app.whenReady().then(test).then(()=>{clearTimeout(timer);app.exit(0);}).catch(err=>{console.error(err);app.exit(1);});

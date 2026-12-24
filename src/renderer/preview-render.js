@@ -1,6 +1,7 @@
 import { t } from '../shared/i18n.js';
 import { mermaidOptions, styleFlowchart } from '../shared/mermaid.js';
 import { currentTheme } from './preferences.js';
+import { bounded } from '../shared/render-timeout.js';
 
 let loader, sequence = 0;
 let configuredTheme;
@@ -19,14 +20,6 @@ function loadMermaid() {
     document.head.appendChild(script);
   });
   return loader;
-}
-
-function bounded(job, ms) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(Error(t('渲染超时'))), ms);
-  });
-  return Promise.race([job, timeout]).finally(() => clearTimeout(timer));
 }
 
 // Mermaid configuration is shared by the whole window. Serialize renders
@@ -137,7 +130,11 @@ export async function finishPreview(host, progress) {
   report();
   const pictures = images.map(async img => {
     try { await bounded(img.decode(), 12000); }
-    catch { img.dataset.loadError = '1'; img.title = t('图片加载失败，请检查图片地址'); }
+    catch {
+      img.dataset.originalTitle ??= img.title;
+      img.dataset.loadError = '1';
+      img.title = t('图片加载失败，请检查图片地址');
+    }
     done++;
     report();
   });

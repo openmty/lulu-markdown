@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { renderDiagrams } from './mermaid-renderer.js';
+import { replaceFile } from './document-io.js';
+import { bounded } from '../shared/render-timeout.js';
 
 const require = createRequire(import.meta.url);
 const mathCss = pathToFileURL(require.resolve('katex/dist/katex.min.css')).href;
@@ -57,9 +59,11 @@ export function registerExportHandlers({ getWindow }) {
         filters: [{ name: t(formats[format]), extensions: [format] }],
       });
       if (canceled || !filePath) return { ok: false, canceled: true };
-      if (!path.relative(sourcePath, filePath)) throw new Error(t('请选择与源文档不同的保存位置'));
+      const source = await fs.realpath(sourcePath).catch(() => sourcePath);
+      const target = await fs.realpath(filePath).catch(() => filePath);
+      if (!path.relative(source, target)) throw new Error(t('请选择与源文档不同的保存位置'));
       report(95, t('正在写入文件'));
-      await fs.writeFile(filePath, buffer);
+      await replaceFile(filePath, buffer);
       if (format !== 'png') {
         await fs.writeFile(preferencePath(), JSON.stringify(path.dirname(filePath))).catch(() => {});
       }
@@ -86,7 +90,7 @@ function inside(root, file) {
 }
 
 async function prepareExport({ markdown, title, sourcePath, workspacePath, format, report }) {
-  const md = require('markdown-it')({ linkify: true, html: true });
+  const md = require('markdown-it')({ linkify: true, html: true, breaks:true });
   // Preserve simple inline formatting (including the editor's underline
   // action), but never execute arbitrary HTML from a Markdown document.
   md.disable('html_block');
@@ -104,7 +108,13 @@ async function prepareExport({ markdown, title, sourcePath, workspacePath, forma
     return /^<\/?(?:u|br|sub|sup|kbd|mark|del|strong|em)\s*\/?>$/i.test(tag)
       ? tag : md.utils.escapeHtml(tag);
   };
-  const body = markdown.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/, '');
+  // A leading thematic break followed by a Setext heading is ordinary text.
+  // Only remove a metadata block when it starts with a YAML mapping key.
+  const text = markdown.replace(/^\uFEFF/,'');
+  const front = text.match(/^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m);
+  const first = front?.[1].split('\n').find(line => !/^\s*(#|$)/.test(line));
+  const body = front?.index === 0 && first && /^[^:\s][^:\r\n]*:(?:\s|$)/.test(first)
+    ? text.slice(front[0].length) : text;
   const tokens = md.parse(body, {});
   const dir = path.dirname(sourcePath);
   const root = workspacePath && inside(workspacePath, sourcePath) ? workspacePath : dir;
@@ -166,7 +176,7 @@ async function withExportPage(html, width, height, render) {
         await delay(300);
       }
     }
-    await win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...Array.from(document.images, img => img.decode())]).then(() => true)');
+    await bounded(win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...Array.from(document.images, img => img.decode())]).then(() => true)'));
     return await render(win);
   } finally {
     if (!win.isDestroyed()) win.destroy();

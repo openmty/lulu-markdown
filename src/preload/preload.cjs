@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('lulu', {
   },
 
   // Workspaces
-  workspaceAdd: (knownRoots) => ipcRenderer.invoke('lulu:workspace-add', knownRoots),
+  workspaceAdd: () => ipcRenderer.invoke('lulu:workspace-add'),
   workspaceList: () => ipcRenderer.invoke('lulu:workspace-list'),
   workspaceDrop: paths => ipcRenderer.invoke('lulu:workspace-drop', paths),
   showInFolder: target => ipcRenderer.invoke('lulu:show-in-folder', target),
@@ -21,8 +21,8 @@ contextBridge.exposeInMainWorld('lulu', {
   // File tree
   fsReadFile: (filePath) => ipcRenderer.invoke('lulu:fs-read-file', filePath),
   chooseImage: (sourcePath) => ipcRenderer.invoke('lulu:choose-image', sourcePath),
-  fsWriteFile: (filePath, content) => ipcRenderer.invoke('lulu:fs-write-file', filePath, content),
-  fsSaveAs: (content) => ipcRenderer.invoke('lulu:fs-save-as', content),
+  fsWriteFile: (filePath, content, expected) => ipcRenderer.invoke('lulu:fs-write-file', filePath, content, expected),
+  fsSaveAs: (content, openPaths) => ipcRenderer.invoke('lulu:fs-save-as', content, openPaths),
   fsRename: (oldPath, name) => ipcRenderer.invoke('lulu:fs-rename', oldPath, name),
   fsCopy: (source, target) => ipcRenderer.invoke('lulu:fs-copy', source, target),
   fsMove: (source, target) => ipcRenderer.invoke('lulu:fs-move', source, target),
@@ -45,10 +45,12 @@ contextBridge.exposeInMainWorld('lulu', {
   },
 
   // Close-guard
-  isCloseAllowed: () => ipcRenderer.invoke('lulu:is-close-allowed'),
+  isCloseAllowed: action => ipcRenderer.invoke('lulu:is-close-allowed', action),
   setDirtyTabs: (count) => ipcRenderer.send('lulu:set-dirty-tabs', count),
   onWindowClosing: (callback) => {
-    ipcRenderer.on('lulu:window-closing', callback);
+    const listener = (_event, action) => callback(action);
+    ipcRenderer.on('lulu:window-closing', listener);
+    return () => ipcRenderer.removeListener('lulu:window-closing', listener);
   },
   setAppearance: (locale, dark) => ipcRenderer.send('lulu:appearance', locale, dark),
   onMenuAction: (callback) => {

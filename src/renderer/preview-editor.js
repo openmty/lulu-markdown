@@ -2,7 +2,7 @@ import { t } from '../shared/i18n.js';
 import { formulaAt } from '../shared/formulas.js';
 import { adjacentFormula, formulaNode, mathSelector, renderTypedMath } from './formula-editor.js';
 import { readSelection, revealSelection } from './selection.js';
-import { makeTask, renderMarkdown, serialize } from './html-to-markdown.js';
+import { createSerializer, makeTask, renderMarkdown } from './html-to-markdown.js';
 import { templates } from '../editor/markdown-commands.js';
 
 const blockSelector = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,td,th,div:not(.mermaid-diagram)';
@@ -284,8 +284,11 @@ export function createPreviewEditor(host, value, filePath, changed, refresh, wor
   let applying = false;
   let typingUntil = 0;
   const undo = [], redo = [];
+  let serializer;
   const render = () => {
+    serializer?.destroy();
     renderMarkdown(host, current, filePath, workspacePath);
+    serializer = createSerializer(host);
     savedRange = null;
     refresh();
   };
@@ -321,7 +324,7 @@ export function createPreviewEditor(host, value, filePath, changed, refresh, wor
       end: r && position(r.endContainer, r.endOffset) };
   }
   function commit(before, typing = false) {
-    const next = serialize(host);
+    const next = serializer.read();
     remember();
     if (next === current) return;
     if (!typing || Date.now() > typingUntil) {
@@ -624,6 +627,7 @@ export function createPreviewEditor(host, value, filePath, changed, refresh, wor
       node.scrollIntoView({block:'nearest'});
     },
     destroy() {
+      serializer.destroy();
       document.removeEventListener('selectionchange', remember);
       host.removeEventListener('keydown', keydown);
       host.removeEventListener('beforeinput', beforeInput);

@@ -115,15 +115,21 @@ Electron handles local files and React drives the UI. The visual editor renders 
 <summary><strong>Build and run regression tests</strong></summary>
 
 ```sh
+npm test                      # Build once and run all checks and benchmarks
 npm run build:app             # Bundle renderer and editor assets
 npm run smoke                 # App startup
 npm run test:toolbar          # Both modes, tables, images and equations
 npm run test:export           # Mermaid, PDF, DOCX and image resources
 npm run test:preferences      # Languages, themes, tour and saved preferences
-node node_modules/electron/cli.js scripts/test-workspace.mjs
+npm run test:core             # File writes, Markdown conversion and search offsets
+npm run test:workspace        # Tree, clipboard, drag and drop and tabs
+npm run test:open-files       # Temporary files, launch arguments and restored sessions
+npm run test:document-safety  # Unsaved changes, external edits and Save All
+npm run test:search           # Search scopes, content and navigation
+npm run test:performance      # Large document input latency and save integrity
 ```
 
-The tests use Electron windows. Run `npm run build:app` before running the workspace test on its own.
+Desktop tests require a graphical session and use isolated Electron profiles and sample files. The benchmark reports median and 90th-percentile input handler and next-task times in milliseconds.
 
 </details>
 

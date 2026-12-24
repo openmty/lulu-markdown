@@ -242,6 +242,8 @@ async function test() {
       assert.ok(rows[0].includes('const') && rows[1].includes('console') && rows[3].includes('换行测试'));
       assert.ok(rows[0].includes('A20B62'));
       assert.equal((body.match(/<a:blip /g) || []).length, 5);
+      const drawingIds = [...body.matchAll(/<wp:docPr id="(\d+)"/g)].map(match => match[1]);
+      assert.equal(new Set(drawingIds).size,5,'Drawing IDs must be unique within the document');
       const media = zip.file(/^word\/media\/.*\.png$/);
       assert.equal(media.length, 5);
       for (const file of media) {
@@ -285,6 +287,7 @@ async function test() {
   assert.match(xml, /<m:sSup>/);
   assert.match(xml, /<m:f>/);
   await checkEquations(xml, {equations:3,display:1,table:1});
+  assert.match(xml,/<\/w:tbl><w:p><w:pPr><w:spacing [^>]*w:before="160"[^>]*\/><\/w:pPr><w:r><w:drawing>/);
   assert.doesNotMatch(xml,/undefined/);
   // Exercise the Markdown parser as well as the editable HTML above.
   const notes = ['# 学习笔记','质量与能量的关系为 $E=mc^2$，光速为 $c$。',
@@ -351,6 +354,30 @@ async function test() {
       assert.deepEqual(sizes, [[180,64],[180,64],[90,32],[360,128],[180,64]]);
     }
   }
+  // A document opening with thematic breaks is not necessarily YAML metadata.
+  const withRules = '---\n首段正文不能丢失\n---\n\n后续段落';
+  const rulesFile = path.join(dir,'rules.docx');
+  dialog.showSaveDialog = async () => ({filePath:rulesFile});
+  const rulesResult = await run('lulu.exportDocument('+JSON.stringify({
+    sourcePath:source,format:'docx',content:withRules
+  })+')');
+  assert.equal(rulesResult.ok,true,rulesResult.error);
+  const rulesZip = await createRequire(import.meta.url)('jszip').loadAsync(await fs.readFile(rulesFile));
+  assert.match(await rulesZip.file('word/document.xml').async('string'),/首段正文不能丢失/);
+  // Simulate a failed resource locally. There must be one request per URL,
+  // while each occurrence still has an independent diagnostic.
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  try {
+    globalThis.fetch = async () => {requests++;return {ok:false};};
+    const duplicate = '![a](https://example.invalid/x.png)\n\n![b](https://example.invalid/x.png)';
+    const out = await run('lulu.exportDocument('+JSON.stringify({
+      sourcePath:source,format:'pdf',content:duplicate
+    })+')');
+    assert.equal(out.ok,false);
+    assert.deepEqual(out.missing.map(item=>item.line),[1,3]);
+    assert.equal(requests,1);
+  } finally { globalThis.fetch=originalFetch; }
   let asked = 0;
   dialog.showSaveDialog = async () => {asked++;return {canceled:true};};
   const invalid = '---\ntitle: test\n---\n\n第一行\n![1](missing.png)\n\n|图|\n|---|\n|![2](lost.jpg)|';

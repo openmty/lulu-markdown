@@ -1,6 +1,7 @@
 import { t } from '../shared/i18n.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { tableTools } from '../editor/table-commands.js';
+import { previewImageUrl } from '../shared/markdown-images.js';
 import {
   Bold, Code, Eraser, GitBranch, Image, Italic, Link, List, ListChecks,
   ListOrdered, Minus, Quote, Redo2, Sigma, SquareCode, Strikethrough,
@@ -80,7 +81,7 @@ export function FormatToolbar({ disabled, editor, run }) {
   );
 }
 
-export function InsertDialog({ kind, initial, sourcePath, onDone }) {
+export function InsertDialog({ kind, initial, sourcePath, workspacePath, onDone }) {
   const dialog = useRef(null);
   const image = kind === 'image';
   const [url, setUrl] = useState(initial.url || '');
@@ -109,10 +110,8 @@ export function InsertDialog({ kind, initial, sourcePath, onDone }) {
     }
     let src;
     if (image) {
-      const path = sourcePath.replace(/\\/g, '/');
       try {
-        src = new URL(/^[a-z]:\//i.test(address) ? 'file:///' + address : address,
-          'file://' + (path.startsWith('/') ? '' : '/') + path).href;
+        src = previewImageUrl(address,sourcePath,workspacePath);
       } catch {
         setError(t('无法识别图片地址，请检查网址或文件路径'));
         return;

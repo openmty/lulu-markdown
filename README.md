@@ -113,15 +113,21 @@ Lulu MD 使用 Electron 访问本地文件，React 构建界面。正文模式�
 <summary><strong>构建与回归测试</strong></summary>
 
 ```sh
+npm test                      # 构建一次并运行全部回归和性能测试
 npm run build:app             # 生成桌面应用所需的界面和编辑器资源
 npm run smoke                 # 检查应用能否启动
 npm run test:toolbar          # 两种编辑模式、表格、图片和公式
 npm run test:export           # Mermaid、PDF、DOCX 和图片资源
 npm run test:preferences      # 语言、主题、使用引导和偏好保存
-node node_modules/electron/cli.js scripts/test-workspace.mjs
+npm run test:core             # 文件写入、Markdown 转换、搜索位置
+npm run test:workspace        # 目录树、剪贴板、拖放和标签
+npm run test:open-files       # 临时文件、启动参数和会话恢复
+npm run test:document-safety  # 未保存修改、外部冲突及批量保存
+npm run test:search           # 搜索范围、内容匹配和结果定位
+npm run test:performance      # 大文档输入延迟和保存内容校验
 ```
 
-测试使用 Electron 窗口。单独运行工作区测试前，请先执行 `npm run build:app`。
+桌面测试需要图形环境，使用独立的 Electron 配置和样例文件。性能测试输出输入处理与下一次事件处理的中位数及第 90 百分位耗时，单位为毫秒。
 
 </details>
 

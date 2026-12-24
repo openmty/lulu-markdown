@@ -94,7 +94,7 @@ export async function searchFiles({
     // A temporary file can remain in the sidebar without an open editor.
     if (typeof file.buffer?.content === 'string') return file.buffer.content;
     try {
-      return await fsp.readFile(file.path,{encoding:'utf8',signal});
+      return (await fsp.readFile(file.path,{encoding:'utf8',signal})).replace(/^\uFEFF/,'');
     } catch {
       signal?.throwIfAborted();
       page.skipped++;

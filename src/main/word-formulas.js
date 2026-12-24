@@ -1,6 +1,7 @@
 import { t } from '../shared/i18n.js';
 import { mml2omml } from 'mathml2omml';
 import { typeset } from '../shared/formulas.js';
+import { bounded } from '../shared/render-timeout.js';
 
 function nativeMath(formula, ImportedXmlComponent) {
   const markup = typeset(formula, 'mathml');
@@ -49,7 +50,7 @@ function nativeMath(formula, ImportedXmlComponent) {
 async function captureMath(win, entries, report) {
   for (const [index, entry] of entries.entries()) {
     report(61 + Math.floor(25 * index / entries.length), t('正在排版公式') + ' ' + (index+1) + ' / ' + entries.length);
-    const {width,height,scale,depth} = await win.webContents.executeJavaScript(`(async () => {
+    const {width,height,scale,depth} = await bounded(win.webContents.executeJavaScript(`(async () => {
       const previous = document.querySelector('.active');
       if (previous) previous.classList.remove('active');
       const el = document.body.children[${index}];
@@ -61,8 +62,8 @@ async function captureMath(win, entries, report) {
       el.style.transform = 'scale(' + zoom + ')';
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return {width:Math.ceil(box.width*zoom), height:Math.ceil(box.height*zoom), scale:zoom*3,depth};
-    })()`);
-    const bitmap = await win.webContents.capturePage({x:0,y:0,width,height}, {stayHidden:true});
+    })()`));
+    const bitmap = await bounded(win.webContents.capturePage({x:0,y:0,width,height}, {stayHidden:true}));
     if (bitmap.isEmpty()) throw Error(t('公式渲染失败，请尝试导出可编辑公式'));
     entry.image = {src:bitmap.toDataURL(), width:width/scale, height:height/scale, depth};
   }

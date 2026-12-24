@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mermaidOptions, styleFlowchart } from '../shared/mermaid.js';
+import { bounded } from '../shared/render-timeout.js';
 
 // This function runs in a sandboxed Chromium page. Use SVG text labels
 // so canvas can rasterize the result for both Word and Chromium.
@@ -54,13 +55,14 @@ export async function renderDiagrams(BrowserWindow, diagrams, onProgress) {
     for (const [index, token] of diagrams.entries()) {
       onProgress(index);
       try {
-        const { png, width, height } = await win.webContents.executeJavaScript(
+        const { png, width, height } = await bounded(win.webContents.executeJavaScript(
           `window.renderDiagram(${JSON.stringify(token.content)}, ${index})`
-        );
+        ));
         token.type = 'html_block';
         token.meta = { src:png, width, height };
         token.content = `<p><img src="${png}" width="${width}" alt="Mermaid 图表"></p>\n`;
-      } catch {
+      } catch (error) {
+        if (error.code === 'RENDER_TIMEOUT' || win.isDestroyed()) throw error;
         // Keep the original code block if this diagram cannot be rendered.
       }
     }

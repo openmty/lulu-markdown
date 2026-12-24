@@ -1,3 +1,15 @@
+// File and workspace paths are OS strings. The Markdown destination is
+// already a URL, so only encode the base path before resolving it.
+export function previewImageUrl(src, sourcePath, workspace) {
+  function base(path) {
+    const normalized = path.replace(/\\/g,'/');
+    const encoded = encodeURI(normalized).replace(/[#?]/g,encodeURIComponent);
+    return (normalized.startsWith('//') ? 'file:' : normalized.startsWith('/') ? 'file://' : 'file:///') + encoded;
+  }
+  if (workspace && /^\/[^/]/.test(src)) return new URL(src.slice(1),base(workspace.replace(/[\\/]$/,'') + '/')).href;
+  return new URL(/^[a-z]:\//i.test(src) ? 'file:///' + src : src, base(sourcePath)).href;
+}
+
 // The editor stores one width and lets the browser preserve the image ratio.
 export function imageWidth(value) {
   const match = value?.trim().match(/^(\d+(?:\.\d+)?)(px|%)?$/i);

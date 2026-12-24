@@ -3,6 +3,7 @@ import electronModule from 'electron';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readDocument, writeDocument } from './document-io.js';
 
 // `electron` is CJS; the namespace import's default is the Electron module
 // object. In a bare Node context (tests, docs generation) it is undefined,
@@ -31,14 +32,13 @@ export async function registerFileTreeHandlers({ getWindow }) {
     });
     if (canceled || !filePaths[0]) return null;
     const file = filePaths[0];
-    const relative = path.relative(path.dirname(sourcePath), file).replace(/\\/g, '/');
+    const relative = path.relative(path.dirname(sourcePath), file).replace(/\\/g, '/').replace(/[%#?]/g,encodeURIComponent);
     return { url: relative, src: pathToFileURL(file).href, label: path.parse(file).name };
   });
 
   ipcMain.handle('lulu:fs-read-file', async (_event, filePath) => {
     try {
-      const text = await fsp.readFile(filePath, 'utf8');
-      return { ok: true, text };
+      return {ok:true, ...await readDocument(filePath)};
     } catch (error) {
       return { ok: false, error: error?.message || String(error) };
     }
@@ -61,10 +61,9 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-write-file', async (_event, filePath, content) => {
+  ipcMain.handle('lulu:fs-write-file', async (_event, filePath, content, expected) => {
     try {
-      await fsp.writeFile(filePath, content, 'utf8');
-      return { ok: true };
+      return await writeDocument(filePath,content,expected);
     } catch (error) {
       return { ok: false, error: error?.message || String(error) };
     }
@@ -170,7 +169,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-save-as', async (_event, content) => {
+  ipcMain.handle('lulu:fs-save-as', async (_event, content, openPaths = []) => {
     const result = await electron.dialog.showSaveDialog(getWindow(), {
       title: t('另存为'),
       defaultPath: 'untitled.md',
@@ -183,8 +182,13 @@ export async function registerFileTreeHandlers({ getWindow }) {
       return { ok: false, canceled: true };
     }
     try {
-      await fsp.writeFile(result.filePath, content, 'utf8');
-      return { ok: true, path: result.filePath };
+      const resolve = file => fsp.realpath(file).catch(() => path.resolve(file));
+      const target = await resolve(result.filePath);
+      const others = await Promise.all(openPaths.map(resolve));
+      if (others.some(file => !path.relative(file,target))) {
+        return {ok:false,error:t('目标文件已在其他标签页打开，请选择其他位置')};
+      }
+      return {...await writeDocument(result.filePath,content),path:result.filePath};
     } catch (error) {
       return { ok: false, error: error?.message || String(error) };
     }

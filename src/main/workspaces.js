@@ -2,6 +2,8 @@ import { t } from '../shared/i18n.js';
 import electronModule from 'electron';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {replaceFile} from './document-io.js';
 
 const electron = electronModule?.default || electronModule || null;
 const { app, dialog, ipcMain } = electron || { app: null, dialog: null, ipcMain: null };
@@ -13,13 +15,30 @@ export async function registerWorkspaceHandlers({ getWindow }) {
   }
 
   const statePath = path.join(app.getPath('userData'), 'workspaces.json');
-  async function readEntries() {
+  async function loadState() {
     const raw = await fsp.readFile(statePath, 'utf8').catch(error => {
       if (error.code === 'ENOENT') return '[]';
       throw error;
     });
-    const entries = JSON.parse(raw);
-    if (!Array.isArray(entries)) throw Error(t('工作区列表格式不正确'));
+    let list;
+    try { list = JSON.parse(raw.replace(/^\uFEFF/,'')); }
+    catch { return {entries:[],damaged:true}; }
+    if (!Array.isArray(list)) return {entries:[],damaged:true};
+    const entries = [], seen = new Set();
+    for (const entry of list) {
+      const rootPath = entry?.rootPath;
+      if (typeof rootPath !== 'string' || !path.isAbsolute(rootPath) || rootPath.includes('\0')) continue;
+      const key = process.platform === 'win32' ? path.resolve(rootPath).toLowerCase() : path.resolve(rootPath);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name : path.basename(rootPath) || rootPath;
+      entries.push({rootPath,name});
+    }
+    return {entries,damaged:entries.length !== list.length};
+  }
+  async function readEntries() {
+    const {entries,damaged} = await loadState();
+    if (!entries.length && damaged) throw Error(t('工作区列表格式不正确'));
     return entries;
   }
 
@@ -27,19 +46,19 @@ export async function registerWorkspaceHandlers({ getWindow }) {
   let writing = Promise.resolve();
   function updateEntries(change) {
     writing = writing.then(async () => {
-      const entries = await readEntries();
+      const {entries,damaged} = await loadState();
       const result = change(entries);
       if (!result.ok || result.duplicate) return result;
       await fsp.mkdir(path.dirname(statePath), { recursive: true });
-      await fsp.writeFile(statePath + '.tmp', JSON.stringify(entries, null, 2), 'utf8');
-      await fsp.rename(statePath + '.tmp', statePath);
+      // Recover only when a user action actually changes the workspace list.
+      if (damaged) await fsp.copyFile(statePath,statePath+'.bak-'+randomUUID());
+      await replaceFile(statePath,JSON.stringify(entries,null,2));
       return result;
     }).catch(error => ({ ok:false, error:error.message }));
     return writing;
   }
 
-  ipcMain.handle('lulu:workspace-add', async (_event, knownRoots) => {
-    const known = Array.isArray(knownRoots) ? knownRoots : [];
+  ipcMain.handle('lulu:workspace-add', async () => {
     const result = await dialog.showOpenDialog(getWindow() || undefined, {
       title: t('选择工作区目录'),
       buttonLabel: t('使用此目录'),
@@ -48,11 +67,7 @@ export async function registerWorkspaceHandlers({ getWindow }) {
     if (result.canceled || result.filePaths.length === 0) {
       return { ok: false, canceled: true };
     }
-    const chosen = result.filePaths[0];
-    if (known.some((p) => String(p).toLowerCase() === chosen.toLowerCase())) {
-      return { ok: true, name: path.basename(chosen), rootPath: chosen, duplicate: true };
-    }
-    return mountWorkspace(chosen);
+    return mountWorkspace(result.filePaths[0]);
   });
 
   ipcMain.handle('lulu:workspace-list', () => readEntries());
@@ -102,8 +117,10 @@ export async function registerWorkspaceHandlers({ getWindow }) {
       if (!stat.isDirectory()) {
         return { ok: false, error: t('所选路径不是文件夹') };
       }
-      const entries = await fsp.readdir(dir, { withFileTypes: true });
-      const result = await updateEntries(list => {
+      // The tree fetches its own listing. Verify access without scanning it twice.
+      const handle = await fsp.opendir(dir);
+      await handle.close();
+      return await updateEntries(list => {
         const existing = list.filter(ws => {
           const rel = path.relative(ws.rootPath,dir);
           return !rel || (locateNested && !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
@@ -116,15 +133,6 @@ export async function registerWorkspaceHandlers({ getWindow }) {
         list.push(entry);
         return { ok:true, ...entry };
       });
-      if (!result.ok || result.duplicate) return result;
-      const win = getWindow();
-      win?.webContents?.send('lulu:workspace-mounted', {
-        name: result.name,
-        rootPath: dir,
-        files: entries.filter((e) => e.isFile()).map((e) => e.name),
-        directories: entries.filter((e) => e.isDirectory()).map((e) => e.name),
-      });
-      return result;
     } catch (error) {
       return { ok: false, error: error?.message || String(error) };
     }

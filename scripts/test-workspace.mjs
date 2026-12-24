@@ -231,6 +231,19 @@ async function test() {
   assert.deepEqual(await run('window.lulu.workspaceList()'),[]);
   await fs.access(path.join(workspace,'草稿','第一章','导读.md'));
   console.log('Workspace menu, folder expansion, clipboard, drag & drop and tabs passed');
+
+  const state = path.join(dir,'workspaces.json');
+  const damaged = JSON.stringify([null,{rootPath:workspace,name:'笔记'},42,{rootPath:workspace},{}]);
+  await fs.writeFile(state,damaged);
+  assert.deepEqual(await run('lulu.workspaceList()'),[{rootPath:workspace,name:'笔记'}]);
+  assert.equal((await run('lulu.workspaceRename('+JSON.stringify(workspace)+',"更新")')).ok,true);
+  await fs.writeFile(state,'[{"truncated"');
+  assert.equal((await run('lulu.workspaceAdd([])')).ok,true);
+  assert.equal((await run('lulu.workspaceList()')).length,1);
+  const backups = (await fs.readdir(dir)).filter(file=>file.startsWith('workspaces.json.bak-'));
+  const recovery = await Promise.all(backups.map(name=>fs.readFile(path.join(dir,name),'utf8')));
+  assert.ok(recovery.includes(damaged) && recovery.includes('[{"truncated"'));
+  console.log('Partial and truncated workspace settings recovered with originals retained');
 }
 
 app.whenReady().then(test).then(()=>app.exit(0)).catch(err=>{console.error(err);app.exit(1);});

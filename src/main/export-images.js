@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
+import { bounded } from '../shared/render-timeout.js';
 
 const types = { png:'png', jpg:'jpeg', jpeg:'jpeg', webp:'webp', bmp:'bmp', gif:'gif', svg:'svg+xml' };
 const maxBytes = 32 * 1024 * 1024;
@@ -81,26 +82,32 @@ export async function embedImages(tokens, root, dir, report, offset) {
   }
   const missing = [];
   if (!images.length) return missing;
-  const win = new electron.BrowserWindow({ show: false, webPreferences: { sandbox:true, contextIsolation:true } });
+  const win = new electron.BrowserWindow({ show: false, webPreferences: { sandbox:true, contextIsolation:true, backgroundThrottling:false } });
   try {
     await win.loadURL('about:blank');
     const cache = new Map();
     for (const [i, {image,line}] of images.entries()) {
       if (images.length > 1) report(15 + Math.floor(9 * i / images.length), t('正在处理图片') + ' ' + (i+1) + ' / ' + images.length);
       const src = image.attrGet('src');
-      try {
-        if (!cache.has(src)) {
+      if (!cache.has(src)) {
+        try {
           const uri = await localImage(src, root, dir);
-          const data = await win.webContents.executeJavaScript('(' + rasterize + ')(' + JSON.stringify(uri) + ')');
+          const data = await bounded(win.webContents.executeJavaScript('(' + rasterize + ')(' + JSON.stringify(uri) + ')'));
           cache.set(src, data);
+        } catch (error) {
+          if (error.code === 'RENDER_TIMEOUT' || win.isDestroyed()) throw error;
+          // Remember failures for this export but mark every affected line.
+          cache.set(src,null);
         }
+      }
+      if (cache.get(src)) {
         image.meta = cache.get(src);
         image.attrSet('src', image.meta.src);
-      } catch {
+      } else {
         const label = /^data:/i.test(src) ? t('内嵌图片') : src.slice(0, 120);
         missing.push({ line, src:label });
       }
     }
     return missing;
-  } finally { win.destroy(); }
+  } finally { if (!win.isDestroyed()) win.destroy(); }
 }

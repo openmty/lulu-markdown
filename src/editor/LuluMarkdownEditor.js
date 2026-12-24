@@ -36,7 +36,7 @@ export function LuluMarkdownEditor({
   // Preview HTML is computed here so the module is self-contained:
   // hosts that want the full TinaMarkdown React renderer can pass
   // `mode="preview"` and use `onTinaValue` to render it themselves.
-  const previewHtml = React.useMemo(() => markdownToPreviewHtml(value), [value]);
+  const previewHtml = React.useMemo(() => mode === 'preview' && !readOnly ? markdownToPreviewHtml(value) : '', [mode, readOnly, value]);
 
   React.useEffect(() => {
     if (mode !== 'code' || readOnly) return undefined;
@@ -61,26 +61,16 @@ export function LuluMarkdownEditor({
       container,
     });
 
-    let lastExternal = value;
-    // Poll for external value changes so switching tabs (which re-renders
-    // this component with a new `value` prop) keeps the editor in sync
-    // without recreating the underlying CodeMirror instance.
-    const interval = setInterval(() => {
-      if (value !== lastExternal && handle.getValue() !== value) {
-        handle.setValue(value);
-        lastExternal = value;
-      }
-    }, 120);
-
     return () => {
-      clearInterval(interval);
       handle.destroy();
       handleRef.current = null;
     };
-    // `value` is intentionally omitted so the editor is not torn down on
-    // every keystroke or tab switch. `lastExternal` in the interval above
-    // handles external value propagation.
   }, [mode, readOnly, onChange, onReady, imageCallback, onTinaValue]);
+
+  React.useEffect(() => {
+    const handle = handleRef.current;
+    if (handle && handle.getValue() !== value) handle.setValue(value);
+  }, [value]);
 
   if (mode === 'code' && !readOnly) {
     // Render both the container and the preview markup simultaneously so

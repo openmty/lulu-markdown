@@ -14,6 +14,7 @@ export async function toWord(tokens, options = {editableMath:true}) {
   // A4, with the existing one-inch margins. Widths in Word are in twips.
   const pageWidth = 11906, margin = 1440;
   const contentWidth = pageWidth - 2 * margin;
+  let drawingId = 0;
 
   function picture({ src, width, height, depth }, alt, requested, maxWidth = 600) {
     // Use each occurrence's width, even when several images share the same PNG.
@@ -24,6 +25,13 @@ export async function toWord(tokens, options = {editableMath:true}) {
       transformation: { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) },
       altText: { name: alt || '图片', title: alt || '图片', description: alt || '' },
     });
+    // docx 9 creates a fresh counter per ImageRun. Word requires a distinct
+    // drawing ID per occurrence, even for repeated uses of the same image.
+    const drawing = run.root.find(node => node.rootKey === 'w:drawing');
+    const inlineDrawing = drawing?.root.find(node => node.rootKey === 'wp:inline');
+    const properties = inlineDrawing?.root.find(node => node.rootKey === 'wp:docPr');
+    const id = properties?.root.find(node => node.rootKey === '_attr')?.root.id;
+    if (id) id.value = ++drawingId;
     // An inline drawing normally sits entirely above the text baseline.
     // Lower it by the measured formula descent, expressed in half-points.
     if (depth) run.properties.push(new ImportedXmlComponent('w:position', {'w:val':String(-Math.round(depth*scale*1.5))}));
@@ -144,11 +152,18 @@ export async function toWord(tokens, options = {editableMath:true}) {
           list.pending = false;
         }
         const display = t.children.length === 1 && t.children[0].type === 'math' && t.children[0].meta.display;
-        append(new Paragraph({children, heading, alignment:display ? 'center' : undefined, indent:{left:(lists.length + quoting) * 320}, spacing:display ? {before:160,after:160} : {after:120}}));
+        const image = t.children.some(child => child.type === 'image');
+        append(new Paragraph({children, heading, alignment:display ? 'center' : undefined,
+          indent:{left:(lists.length + quoting) * 320},
+          spacing:display ? {before:160,after:160} : {before:image ? 120 : 0,after:120}}));
         break;
       }
       case 'html_block':
-        if (t.meta?.src) append(new Paragraph({children:[picture(t.meta, 'Mermaid 图表')]}));
+        // In WPS an inline diagram with no top gap can paint over the bottom
+        // border of the preceding table.
+        if (t.meta?.src) append(new Paragraph({
+          children:[picture(t.meta, 'Mermaid 图表')], spacing:{before:160,after:120},
+        }));
         break;
       case 'code_block': case 'fence':
         // Paragraph boundaries survive readers that collapse soft line breaks.

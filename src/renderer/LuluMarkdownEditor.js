@@ -24,8 +24,8 @@ export function LuluMarkdownEditor({
   onReadyRef.current = onReady;
 
   const previewHtml = useMemo(
-    () => (LULU?.markdownToPreviewHtml ? LULU.markdownToPreviewHtml(value) : ''),
-    [value],
+    () => (mode === 'preview' && !readOnly && LULU?.markdownToPreviewHtml ? LULU.markdownToPreviewHtml(value) : ''),
+    [mode, readOnly, value],
   );
 
   useEffect(() => {

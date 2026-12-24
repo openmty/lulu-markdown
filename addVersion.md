@@ -2,6 +2,12 @@
 
 每次升级都在同一批改动里维护 [更新记录](CHANGELOG.md)、[中文 README](README.md)、[英文 README](README.en.md) 和应用内的 F1 手册。以仓库根目录的 `package.json` 为准。
 
+使用 Codex 时可调用 `$lulu-md-release`。根据需要说明执行到哪一步。
+
+- `$lulu-md-release 同步当前版本的文档、手册、引导和截图，保持版本号不变。`
+- `$lulu-md-release 升级一个 patch 版本，完成本地验证，暂不推送。`
+- `$lulu-md-release 从 main 为当前版本创建 GitHub Release 草稿，核对附件后停在草稿。`
+
 ## 1. 创建新版本条目
 
 在项目根目录执行一次版本升级。修复版本使用以下命令。

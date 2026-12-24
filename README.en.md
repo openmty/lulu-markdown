@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.1.1](CHANGELOG.md)** · Drop a Markdown file into Lulu MD and find it in the sidebar even after you close its tab. Search a specific folder or include unsaved edits. Typing in long documents is faster, and the editor checks for external changes before saving.
+**[v0.2.0](CHANGELOG.md) development preview** · Ask AI to polish, translate or continue a selection. Review the changes before applying them or use a prompt to create and edit a Mermaid diagram. The download link points to the latest published release.
 
 ## Explore the editor
 

@@ -19,6 +19,10 @@
 
 仓库公开时，这套流程使用的[标准托管运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)构建时间免费。[GitHub Actions 计费说明](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
+## 开发分支测试包
+
+在 **Build Lulu MD → Run workflow** 中选择 `dev-ai-0-2-0`、`dev-ai-0-3-0` 或 `dev-ai-0-4-0`，保留草稿选项未勾选。每次只构建选中的分支，版本分别为 0.2.0、0.3.0 和 0.4.0。构建前会核对分支名、应用版本和锁文件。开发分支即使勾选草稿也只生成上述四组 Artifacts。普通推送不会触发构建。
+
 ## 正式发布
 
 1. 按[版本升级清单](../addVersion.md)更新版本号、应用内手册、中英文 README 和 [更新记录](../CHANGELOG.md)，完成 `npm test` 后将改动合入 `main`。确认 `package.json` 的版本与更新记录最上方的版本一致。无需提前创建标签。

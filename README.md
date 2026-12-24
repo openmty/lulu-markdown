@@ -20,7 +20,7 @@
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
-**[v0.1.1](CHANGELOG.md)** · 现在可以直接拖入 Markdown 文件，关闭标签后仍能从左侧列表找到它。搜索支持指定目录和未保存内容。大文档输入更流畅，保存前会检查磁盘上的文件是否已被改动。
+**[v0.2.0](CHANGELOG.md) 开发预览** · 选中文字后用 AI 润色、翻译或续写，对比差异后再写入文档。也可以用自然语言创建与修改 Mermaid 图表。下载链接指向最新正式版。
 
 ## 从查找资料到导出文档
 

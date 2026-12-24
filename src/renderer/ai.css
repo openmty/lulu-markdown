@@ -50,6 +50,27 @@
 .ai-reply blockquote { margin:8px 0; border-left:3px solid var(--accent); padding-left:10px; }
 .ai-stream { padding-top:10px; }
 .ai-stream::after { content:'▍'; color:var(--accent); }
+.ai-activity { min-width:0; color:var(--text-muted); font-size:12px; line-height:1.55; }
+.ai-turn .ai-activity { margin-top:9px; }
+.ai-activity .ai-stream { color:var(--text); font-size:13px; }
+.ai-phase, .ai-thought button { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-height:25px; }
+.ai-phase time, .ai-timing, .ai-thought button { font-variant-numeric:tabular-nums; }
+.ai-phase small { margin-left:auto; }
+.ai-timing { margin-top:3px; font-size:11px; }
+.ai-thought button { font:inherit; font-weight:500; border:0; padding:2px 0; cursor:pointer; color:inherit; background:none; }
+.ai-thought button:hover, .ai-spin { color:var(--accent); }
+.ai-thought button[aria-expanded=true] .ai-caret { transform:rotate(90deg); }
+.ai-thought-body { margin:5px 0 8px 6px; padding:1px 9px 1px 12px; border-left:2px solid var(--border);
+  white-space:pre-wrap; overflow-wrap:anywhere; max-height:min(24vh,220px); overflow:auto; user-select:text;
+  overscroll-behavior:contain; font-size:13px; line-height:1.7; }
+.ai-thought-body small { display:block; margin-bottom:5px; }
+.diagram-editor .ai-activity { padding:5px 18px; border-bottom:1px solid var(--border); }
+.diagram-editor .ai-thought-body { max-height:15vh; }
+@keyframes ai-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:no-preference) {
+  .ai-spin { animation:ai-spin 1.5s linear infinite; }
+  .ai-caret { transition:transform .14s ease-out; }
+}
 .ai-chart { padding:10px 0; overflow:auto; }
 .ai-chart svg { max-width:100%; height:auto; }
 .ai-math { overflow:auto; color:var(--text); }

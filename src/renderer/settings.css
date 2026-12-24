@@ -5,6 +5,11 @@
   --shadow:0 18px 70px #09142738,0 2px 8px #09142712;
 }
 :root[data-scheme=dark] { --error:#ff999d; --warning:#ffca73; --success:#6bd3a5; }
+:root[data-scheme=light]:not([data-theme=light]) {
+  scrollbar-color:color-mix(in srgb,var(--accent) 70%,var(--panel-alt)) transparent;
+  /* Keep the tab strip's custom 5px scrollbar. */
+  .tab-strip { scrollbar-color:auto; }
+}
 :root[data-theme=cyberpunk] { --warning:#ff70db; }
 [data-theme=cyberpunk] .editor-tab.active { box-shadow:inset 0 -2px #ff70db; }
 [data-theme=cyberpunk] .app-header .logo { color:var(--accent); text-shadow:1px 1px #c92395; }

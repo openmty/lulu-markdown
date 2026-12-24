@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {replaceFile} from './document-io.js';
 import {t} from '../shared/i18n.js';
 import {AIError, endpointFor, requestAI} from './ai-client.js';
+import {aiTimeouts,minAISeconds,maxAISeconds} from '../shared/ai-timeouts.js';
 
 const {app, ipcMain, safeStorage} = electron;
 const defaults = {enabled:false, remember:false, active:'', profiles:[], prompts:[]};
@@ -20,8 +21,14 @@ function fields(input) {
   check(['ollama','compatible'].includes(input.kind));
   const id = string(input.id, 64);
   check(/^[\w-]+$/.test(id));
-  return {id, kind:input.kind, endpoint:endpointFor(string(input.endpoint,1024)),
+  const profile = {id, kind:input.kind, endpoint:endpointFor(string(input.endpoint,1024)),
     model:string(input.model,200,true)};
+  for (const [key,fallback] of Object.entries(aiTimeouts)) {
+    const value = Number(input[key] ?? fallback);
+    check(Number.isInteger(value) && value >= minAISeconds && value <= maxAISeconds);
+    profile[key] = value;
+  }
+  return profile;
 }
 function publicConfig(config) {
   return {...config, profiles:config.profiles.map(({secret,history,...profile}) => ({...profile,hasKey:!!secret}))};
@@ -196,17 +203,31 @@ export function registerAI({getWindow, renderer}) {
         const messages = chat ? conversation(input.messages) : [{role:'user',content:'Reply only with OK.'}];
         if (completion) check(messages.length === 2 && !messages[1].images &&
           messages[0].content.length + messages[1].content.length <= 10000);
-        const result = await requestAI(profile,action,messages,controller.signal,text => {
-          if (chat && !controller.signal.aborted && !sender.isDestroyed()) sender.send('lulu:ai-text',id,text);
+        // Streaming IPC is for display. The invoke reply carries the authoritative
+        // result even if Chromium hasn't delivered the last streaming event yet.
+        let answer = '', thought = '', omitted = false;
+        const result = await requestAI(profile,action,messages,controller.signal,(text,part) => {
+          if (!chat || controller.signal.aborted || sender.isDestroyed()) return;
+          if (part === 'answer') answer += text;
+          if (completion) return;
+          if (part === 'thinking') {
+            thought += text;
+            if (thought.length > 65536) {
+              thought = thought.slice(-65536);
+              omitted = true;
+            }
+          }
+          sender.send('lulu:ai-text',id,text,part);
         });
-        return action === 'models' ? {ok:true,models:result} : {ok:true,usage:result};
+        if (controller.signal.aborted) throw new AIError('已停止');
+        return action === 'models' ? {ok:true,models:result} : {ok:true,usage:result,answer,thought,omitted};
       } finally {
         if (running?.controller === controller) running = undefined;
         sender.removeListener('destroyed',stop);
         sender.removeListener('did-start-navigation',stop);
       }
     } catch (error) {
-      return {ok:false,error:t(error instanceof AIError ? error.message : '请检查 AI 设置')};
+      return {ok:false,error:error instanceof AIError ? t(error.message,error.params) : t('请检查 AI 设置')};
     }
   });
 }

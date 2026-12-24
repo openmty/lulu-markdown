@@ -4,6 +4,7 @@ import { MermaidWysiwyg } from '@visimer/react';
 import { mermaidOptions, styleFlowchart } from '../shared/mermaid.js';
 import { currentTheme } from './preferences.js';
 import {diagramInstruction,diagramSource,useAIRequest} from './ai-request.js';
+import {AIActivity} from './ai-activity.js';
 import {Sparkles} from 'lucide-react';
 
 export function DiagramDialog({node, onClose, ai}) {
@@ -87,6 +88,7 @@ export function DiagramDialog({node, onClose, ai}) {
         <textarea spellCheck={false} value={code} onChange={e => update(e.target.value)} />
       </label>
     </main>
+    {profile && <AIActivity key={request.stream?.id ?? request.last?.id} activity={request.stream ?? request.last} compact/>}
     {profile && <div className="ai-row ai-revise">
       <Sparkles size={16}/><span title={profile.endpoint}>{profile.model}</span>
       <input value={instruction} onChange={e => setInstruction(e.target.value)} disabled={request.busy}

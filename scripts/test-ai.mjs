@@ -19,8 +19,12 @@ const sample = '# 发布计划\n\n整理本次新功能\n\n## 发布前检查\n\
 await fs.writeFile(path.join(notes,'发布计划.md'),sample);
 await fs.writeFile(path.join(dir,'workspaces.json'), JSON.stringify([{rootPath:notes,name:'Notes'}]));
 const calls = [];
+let reviewResponse;
+const thought = '审阅进度样例 · 正在核对文档中的版本号和发布清单。';
+const sendPart = (res,delta) => res.write('data: '+JSON.stringify({choices:[{delta}]})+'\n\n');
 let reply = '整理本次新增功能，并为每项功能补充使用示例。';
 const server = createServer(async (req,res) => {
+  req.setEncoding('utf8');
   let raw = '';
   for await (const chunk of req) raw += chunk;
   const call = {path:req.url, auth:req.headers.authorization, body:raw && JSON.parse(raw)};
@@ -28,6 +32,7 @@ const server = createServer(async (req,res) => {
   if (req.url === '/api/tags') return res.end(JSON.stringify({models:[{name:'local-demo'}]}));
   if (req.url === '/v1/models') return res.end(JSON.stringify({data:[{id:'compat-demo'}]}));
   if (req.url === '/api/chat') {
+    res.write(JSON.stringify({message:{thinking:thought,content:''},done:false})+'\n');
     res.write(JSON.stringify({message:{content:reply},done:false})+'\n');
     return res.end('{"done":true,"prompt_eval_count":220,"eval_count":11}\n');
   }
@@ -35,6 +40,18 @@ const server = createServer(async (req,res) => {
   const message = call.body.messages.at(-1).content;
   if (message === 'reject') { res.writeHead(401); return res.end('secret-provider-info'); }
   res.writeHead(200,{'Content-Type':'text/event-stream'});
+  if (typeof message === 'string' && message.includes('演示审阅进度')) {
+    res.write(': ping\n\n');
+    reviewResponse = res;
+    return;
+  }
+  if (message === 'stop-thinking') {
+    sendPart(res,{reasoning_content:thought});
+    return;
+  }
+  if (call.body.max_tokens || String(message).includes('草稿# 发布计划')) {
+    for (const content of ['<thi','nk>'+thought+'</th','ink>']) sendPart(res,{content});
+  }
   const event = Buffer.from('data: '+JSON.stringify({choices:[{delta:{content:reply}}]})+'\r\n\r\n');
   const split = event.indexOf(Buffer.from(reply)) + 1;
   res.write(event.subarray(0,split));
@@ -113,6 +130,9 @@ async function test() {
   await until('field("model").value==="compat-demo"');
   await fill('inputPrice','1');
   await fill('outputPrice','2');
+  assert.equal(await run('field("firstSeconds").value'),'600');
+  await fill('firstSeconds','900');
+  await fill('idleSeconds','240');
   await ai('test');
   await until('q(".ai-settings [role=status]")?.textContent.includes("连接成功")');
   await ai('add-prompt');
@@ -125,6 +145,9 @@ async function test() {
   assert.equal(data.profiles[1].hasKey,true);
   assert.equal(data.profiles[1].autoComplete,false);
   assert.equal(data.profiles[1].outputPrice,2);
+  assert.equal(data.profiles[1].firstSeconds,900);
+  assert.equal(data.profiles[1].idleSeconds,240);
+  assert.equal(data.profiles[0].idleSeconds,180);
   assert.ok(!JSON.stringify(data).includes(secret));
   assert.ok(!(await fs.readFile(path.join(dir,'ai.json'),'utf8')).includes(secret));
   const changed = {...data.profiles[1],endpoint:url+'/other'};
@@ -134,6 +157,36 @@ async function test() {
   const count = calls.length;
   assert.equal((await probe({...changed,endpoint:'http://invalid.example'})).ok,false);
   assert.equal(calls.length,count);
+
+  await fill('action','review');
+  await fill('input','演示审阅进度');
+  await ai('send');
+  await until('!!q(".ai-activity[data-phase=waiting]")');
+  for (let i=0;!reviewResponse && i<100;i++) await wait(20);
+  assert.ok(reviewResponse);
+  await until('!!q(".ai-phase time") && q(".ai-phase time").textContent!=="00:00"');
+  sendPart(reviewResponse,{reasoning_content:thought});
+  await until('q(".ai-thought-body")?.textContent.includes("审阅进度样例")');
+  await shot('thinking');
+  await ai('thinking');
+  sendPart(reviewResponse,{reasoning:'\n第二段测试 <img src="invalid"> '});
+  await until('field("thinking").getAttribute("aria-expanded")==="false" && !q(".ai-thought-body")');
+  await ai('thinking');
+  await until('q(".ai-thought-body")?.textContent.includes("第二段测试") && !q(".ai-thought-body img")');
+  const review = JSON.stringify({issues:[{line:3,original:'整理本次新功能',replacement:'整理本次新增功能',reason:'用词调整'}]});
+  sendPart(reviewResponse,{content:review.slice(0,30)});
+  await until('q(".ai-phase")?.textContent.includes("正在生成审阅建议") && !q(".ai-thought-body")');
+  assert.ok(!await run('q(".ai-log").innerText.includes("issues")'));
+  sendPart(reviewResponse,{content:review.slice(30)});
+  reviewResponse.end('data: [DONE]\n\n');
+  await until('!!field("apply") && !!q(".ai-turn [data-ai=thinking]")');
+  await ai('thinking');
+  await until('q(".ai-thought-body")?.textContent.includes("审阅进度样例")');
+  await shot('thought-done');
+  await fill('input','显示审阅结论');
+  await ai('send');
+  await until('document.querySelectorAll(".ai-turn").length===2 && !field("export").disabled');
+  assert.ok(!JSON.stringify(calls.at(-1)).includes(thought));
 
   for (const mode of ['preview','code']) {
     await ai('new');
@@ -173,7 +226,8 @@ async function test() {
     else await run('q(".md-editable-host").focus();getSelection().collapse(q(".md-editable-host p").firstChild,7)');
     await complete();
     await until('!!q(".ai-completion")');
-    assert.equal(calls.at(-1).body.max_tokens,96);
+    assert.equal(calls.at(-1).body.reasoning_budget_tokens,32);
+    assert.ok(calls.at(-1).body.max_tokens >= 256);
     assert.equal(calls.at(-1).body.messages.length,2);
     await key('Escape');
     assert.ok(await run('!q(".ai-completion") && !q(".dirty")'));
@@ -182,6 +236,7 @@ async function test() {
     if (mode === 'preview') await shot('completion');
     await key('Tab');
     await until('q("'+editor+'").textContent.includes("并整理截图") && !!q(".dirty")');
+    assert.ok(!await run('q("'+editor+'").textContent.includes("审阅进度样例")'));
     await click('[data-command=undo]');
     await until('!q(".dirty")');
     reply = JSON.stringify({issues:[
@@ -215,6 +270,8 @@ async function test() {
   await ai('send');
   await until('!!field("replace")');
   assert.ok(calls.at(-1).body.messages.at(-1).content.includes('草稿'+sample));
+  assert.equal(await run('q(".ai-reply").textContent.trim()'),reply);
+  assert.ok(await run('!!field("thinking")'));
   await run('view.dispatch({changes:{from:0,insert:"再次修改"}})');
   await until('!field("replace") && !field("insert")');
   assert.equal(await run('!!field("retry")'),false);
@@ -228,6 +285,7 @@ async function test() {
   await ai('export');
   await wait(250);
   assert.ok((await fs.readFile(transcript,'utf8')).includes('再解释一下'));
+  assert.ok(!(await fs.readFile(transcript,'utf8')).includes(thought));
 
   const picture = () => run(`(async () => {
     const canvas=document.createElement('canvas');
@@ -321,12 +379,16 @@ async function test() {
   await wait(1100);
   assert.equal(calls.length,beforeAuto+1);
 
-  for (const msg of ['truncated','reject','pause']) {
+  for (const msg of ['truncated','reject','pause','stop-thinking']) {
     await ai('new');
     await fill('input',msg);
     await ai('send');
     if (msg === 'pause') {
       await until('q(".ai-stream")?.textContent.includes("使用示例")');
+      await ai('stop');
+    }
+    if (msg === 'stop-thinking') {
+      await until('!!q(".ai-thought-body")');
       await ai('stop');
     }
     await until('!!q(".ai-error") && !field("stop")');
@@ -340,6 +402,7 @@ async function test() {
   await until('!!field("insert")');
   assert.equal(calls.at(-1).path,'/api/chat');
   assert.equal(calls.at(-1).body.messages.at(-1).content,'改写为简体中文');
+  assert.ok(await run('!!field("thinking") && !q(".ai-reply").textContent.includes("审阅进度样例")'));
   assert.equal(calls.at(-1).auth,undefined);
   assert.match(await run('q(".ai-turn .ai-usage").textContent'),/220/);
   await ai('new');
@@ -371,6 +434,7 @@ async function test() {
   await run('fill(q(".ai-revise input"),"增加检查")');
   await click('.ai-revise button');
   await until('q(".diagram-editor textarea").value.includes("检查")');
+  assert.ok(await run('!!q(".diagram-editor .ai-thought") && !q(".diagram-editor textarea").value.includes("审阅进度样例")'));
   assert.equal(calls.at(-1).path,'/api/chat');
   assert.equal(calls.at(-1).auth,undefined);
   const chart = 'decodeURIComponent(q(".md-editable-host .mermaid-diagram").dataset.src)';
@@ -392,6 +456,8 @@ async function test() {
   const local = await fs.readFile(path.join(dir,'ai.json'),'utf8');
   assert.ok(!local.includes('私有回答') && !local.includes('单独的历史消息'));
   assert.ok(JSON.parse(local).profiles[0].history);
+  const history = await run('lulu.ai("history",{profileId:field("switch").value})');
+  assert.ok(history.ok && !JSON.stringify(history).includes(thought));
   await fill('switch',data.profiles[1].id);
   await until('!field("switch").disabled && !q(".ai-reply")');
   await fill('switch',data.profiles[0].id);

@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Check, Plus, Trash2} from 'lucide-react';
 import {t} from '../shared/i18n.js';
+import {aiTimeouts,minAISeconds,maxAISeconds} from '../shared/ai-timeouts.js';
 
 const nativeURL = 'http://127.0.0.1:11434';
 const compatibleURL = 'https://api.openai.com/v1';
@@ -130,6 +131,14 @@ export function AISettings({config,onSave}) {
           {models.map(name => <option key={name}>{name}</option>)}
         </select>}
         <small>{t('测试会发送一条简短消息，服务商可能计费。密钥由系统加密保存。')}</small>
+        <div className="ai-profile ai-rates">
+          {Object.entries(aiTimeouts).map(([key,value]) => <label key={key}>
+            {t(key === 'firstSeconds' ? '首次响应超时（秒）' : '输出中断超时（秒）')}
+            <input type="number" data-ai={key} min={minAISeconds} max={maxAISeconds} required
+              value={profile[key] ?? value} onChange={e => edit({[key]:e.target.value})}/>
+          </label>)}
+        </div>
+        <small>{t('用于对话、审阅和图表修改。收到思考或正文后开始计时，每次新输出都会重新计时。')}</small>
         <label className="ai-switch">
           <input type="checkbox" data-ai="auto" checked={!!profile.autoComplete}
             onChange={e => edit({autoComplete:e.target.checked})}/>

@@ -128,12 +128,20 @@ async function runTest() {
   }
   await language('zh-CN');
   const themes = await run('all("[data-theme-id]").map(el=>el.dataset.themeId)');
-  assert.ok(themes.length<=10 && ['light','dark','eye','cyberpunk'].every(id=>themes.includes(id)));
+  const tintedThemes = ['eye','sepia','solarized','rose'];
+  assert.ok(themes.length<=10 && ['light','dark','cyberpunk',...tintedThemes].every(id=>themes.includes(id)));
   const backgrounds = new Set();
   for (const id of themes) {
     await click('[data-theme-id='+id+']');
     await until('q("[data-theme-id='+id+']").ariaPressed==="true"');
     backgrounds.add(await run('getComputedStyle(original).backgroundColor'));
+    const scrollbar = await run('getComputedStyle(original).scrollbarColor');
+    if (tintedThemes.includes(id)) {
+      assert.match(scrollbar, /rgba\(0, 0, 0, 0\)$/, id);
+    } else {
+      assert.equal(scrollbar, 'auto', id);
+    }
+    assert.equal(await run('getComputedStyle(q(".tab-strip")).scrollbarColor'), 'auto', id);
     if (['dark','eye','light'].includes(id)) await shot('settings-'+id);
   }
   assert.equal(backgrounds.size,themes.length);

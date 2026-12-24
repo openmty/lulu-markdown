@@ -115,6 +115,7 @@ The screenshot uses sample replies from a local test service. Your selected mode
 
 - **Complete a sentence.** Press `Alt+\` in either editor, then `Tab` to accept or `Esc` to dismiss. Enabling auto-completion for a model sends nearby text when you pause.
 - **Review a draft.** Locate, accept or dismiss each suggestion. Compare changes before polishing, translating or formatting. Start a new draft from six templates, including meeting notes and technical designs.
+- **Follow progress.** Reasoning shared by the model expands as it arrives and folds when the answer starts. Adjust first output and idle timeouts separately for each model in AI settings.
 - **Combine sources.** Use `@` to attach document snapshots. Paste an image to extract text, tables, equations or Mermaid with a vision model. Preview a diagram before inserting it, then double-click to edit.
 - **Check the scope.** Selections and full documents include unsaved edits. Attachments are sent once. The six latest turns can include quoted text. Start a new chat to clear context. Enter both model rates to estimate costs.
 

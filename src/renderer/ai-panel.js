@@ -4,6 +4,7 @@ import {ArrowUp, Check, Copy, Download, GitCompare, Plus, RotateCcw, Settings, S
 import {locales,t} from '../shared/i18n.js';
 import {diagram} from './preview-render.js';
 import {diagramInstruction,diagramSource,useAIRequest} from './ai-request.js';
+import {AIActivity} from './ai-activity.js';
 import {Completion} from './ai-completion.js';
 import {Attachments,AttachmentTools,useAttachments} from './ai-context.js';
 import {Review,Usage,normalizedResult,templates,vision} from './ai-editing.js';
@@ -147,6 +148,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   const attachments = useAttachments(tabs,request.setError,() => { if (action === 'ask' && !input.trim()) setAction('ocr'); });
   const {docs,images} = attachments;
   const log = useRef();
+  const follow = useRef(true);
   const composer = useRef();
   const latest = turns.at(-1);
   const busy = request.busy || syncing || attachments.loading;
@@ -190,9 +192,9 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
     if (!custom && !Object.hasOwn(actions,action)) setAction('ask');
   },[custom,action]);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { follow.current = true; return; }
     const node = log.current;
-    if (!node) return;
+    if (!node || !follow.current) return;
     if (latest?.issues && request.stream === null) {
       const last = node.querySelector('.ai-turn:last-child');
       if (last) node.scrollTop += last.getBoundingClientRect().top - node.getBoundingClientRect().top - 12;
@@ -262,6 +264,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
 
   async function send(retry = false) {
     if (!retry && !canSend) return;
+    follow.current = true;
     const history = retry ? turns.slice(0,-1) : turns;
     let spec = retry && latest.spec;
     let destination = retry && target;
@@ -310,8 +313,11 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
       setValid(!code);
       setTarget(destination);
       // Drop older source snapshots; only the latest turn offers retry and apply.
-      const previous = history.map(({id,question,answer,usage}) => ({id,question,answer,usage}));
-      const next = [...previous,{id:crypto.randomUUID(),spec,question:spec.question,answer,code,issues,usage,math:result.math}];
+      const previous = history.map(({id,question,answer,usage,activity},index) => ({
+        id,question,answer,usage,activity:index >= history.length-5 ? activity : undefined,
+      }));
+      const next = [...previous,{id:job.id,spec,question:spec.question,answer,code,issues,usage,math:result.math,
+        activity:job.activity}];
       setTurns(next);
       void remember(next);
       if (!retry) {
@@ -382,7 +388,9 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
         <small title={profile.endpoint}>{profile.endpoint}</small>
         {completionUsage && <small>{t('本次补全累计')} · <Usage usage={completionUsage} profile={profile}/></small>}
       </div>
-      <div className="ai-log" ref={log}>
+      <div className="ai-log" ref={log} onScroll={({currentTarget:el}) => {
+        if (request.busy) follow.current = el.scrollHeight-el.clientHeight-el.scrollTop < 36;
+      }}>
         {!turns.length && !busy && <div className="ai-welcome">
           <Sparkles size={25}/><h3>{t('从哪里开始？')}</h3>
           <p>{t('选中文字，或在下方选择要发送的范围。')}<br/>{t('AI 手动补全')} · Alt + \</p>
@@ -395,6 +403,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
         {turns.map(turn => <div className="ai-turn" key={turn.id}>
           <div className="ai-question">{turn.question}</div>
           {turn.spec?.names && <small className="ai-file-names">{turn.spec.names}</small>}
+          <AIActivity activity={turn.activity}/>
           {turn.code && <DiagramPreview source={turn.code} checked={setValid}/>}
           {turn.math && <div className="ai-math" dangerouslySetInnerHTML={{__html:turn.math}}/>}
           {turn.issues ? <Review issues={turn.issues} enabled={active && !busy} decide={decide}/> :
@@ -419,7 +428,8 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
           {turn === latest && target && !active && <small>{t('原文已变化，请重新生成')}</small>}
         </div>)}
         {pending && <><div className="ai-question">{pending.question}</div>
-          <pre className="ai-reply ai-stream">{pending.action === 'review' ? t('处理中…') : request.stream || t('处理中…')}</pre></>}
+          <AIActivity activity={request.stream} review={pending.action === 'review'}/></>}
+        {!pending && request.error && request.last?.failed && <AIActivity activity={request.last}/>}
       </div>
       {request.error && <p className="ai-error" role="alert">{request.error}</p>}
       <div className="ai-composer">

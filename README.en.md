@@ -113,7 +113,7 @@ Run `dev-ai-0-3-0` from source and open **Settings → AI assistant**. Choose Ol
 
 The screenshot uses sample replies from a local test service. Your selected model provides the suggestions when you use the app.
 
-- **Complete a sentence.** Press `Alt+\` in either editor, then `Tab` to accept or `Esc` to dismiss. Enabling auto-completion for a model sends nearby text when you pause.
+- **Complete a sentence.** Press `Alt+\` in either editor, then `Tab` to accept or `Esc` to dismiss. Enabling auto-completion for a model sends nearby text when you pause. If a model returns only reasoning, completion can retry once with a larger output budget.
 - **Review a draft.** Locate, accept or dismiss each suggestion. Compare changes before polishing, translating or formatting. Start a new draft from six templates, including meeting notes and technical designs.
 - **Follow progress.** Reasoning shared by the model expands as it arrives and folds when the answer starts. Adjust first output and idle timeouts separately for each model in AI settings.
 - **Combine sources.** Use `@` to attach document snapshots. Paste an image to extract text, tables, equations or Mermaid with a vision model. Preview a diagram before inserting it, then double-click to edit.

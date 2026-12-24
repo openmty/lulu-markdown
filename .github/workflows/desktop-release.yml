@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       create_draft:
-        description: '全部构建成功后创建 GitHub Release 草稿（需要手动确认发布）'
+        description: '仅 main 可在构建成功后创建 GitHub Release 草稿，开发分支只生成测试包'
         required: true
         type: boolean
         default: false
@@ -18,7 +18,11 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/dev-ai-0-2-0' ||
+      github.ref == 'refs/heads/dev-ai-0-3-0' ||
+      github.ref == 'refs/heads/dev-ai-0-4-0'
     name: Build ${{ matrix.platform }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
@@ -39,6 +43,8 @@ jobs:
           node-version: '22.22.1'
           architecture: ${{ matrix.arch }}
           cache: npm
+      - name: Verify version and release notes for the selected branch
+        run: npm run check:docs
       - run: npm ci --no-audit --no-fund
       - run: npm run dist:${{ matrix.platform }} -- --${{ matrix.arch }}
       - name: Verify packaged application and collect installers

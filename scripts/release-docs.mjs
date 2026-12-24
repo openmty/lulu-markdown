@@ -22,6 +22,11 @@ if (process.argv.includes('--init')) {
   console.log(`v${version} · 请按 addVersion.md 更新 CHANGELOG.md、中英文 README 和 F1 手册，再运行 npm run check:docs。`);
 } else {
   const issues = [];
+  const branch = process.env.GITHUB_REF_NAME;
+  if (process.env.GITHUB_ACTIONS === 'true' && /^dev-ai-\d+-\d+-\d+$/.test(branch) &&
+      branch.slice('dev-ai-'.length).replaceAll('-', '.') !== version) {
+    issues.push('所选开发分支 ' + branch + ' 与应用版本 ' + version + ' 不匹配');
+  }
   const lock = JSON.parse(read('package-lock.json'));
   if (lock.version !== version || lock.packages[''].version !== version) {
     issues.push('package-lock.json 与 package.json 的版本不一致');

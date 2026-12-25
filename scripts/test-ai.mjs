@@ -140,6 +140,14 @@ async function test() {
   await shot('settings');
   await ai('save');
   await until('!!field("send")');
+  await until('q(".chat-link")?.textContent.includes("发布计划.md")');
+  assert.equal(await run('!!q("[data-chat=types], #chat-types")'),false);
+  await until('!q(".toast")');
+  assert.equal(await run('field("scope").value'),'none');
+  assert.deepEqual(await run('Array.from(field("scope").options,o=>o.textContent)'),
+    ['不附带正文','附带选中内容','附带当前文档','引用知识库']);
+  assert.ok(await run('field("scope").title==="发送范围" && !!q(".ai-scope .setting-help")'));
+  await shot('auto-linked');
   const data = await config();
   assert.equal(data.profiles.length,2);
   assert.equal(data.profiles[1].hasKey,true);
@@ -471,6 +479,48 @@ async function test() {
   assert.ok((await run('lulu.ai("library")')).all.some(s=>s.turns?.some(m=>m.answer.includes('私有回答'))));
   const chatClick=key=>click('[data-chat='+key+']');
   const setChat=(key,value)=>run('fill(q("[data-chat='+key+']"),'+JSON.stringify(value)+')');
+  const back=()=>click('.chat-sheet .chat-subhead button');
+  const switchDoc=async name=>{
+    await run('Array.from(document.querySelectorAll(".editor-tab")).find(el=>el.innerText.includes('+JSON.stringify(name)+')).click()');
+    await until('q(".editor-tab.active").innerText.includes('+JSON.stringify(name)+')');
+  };
+  await chatClick('menu');
+  await until('!!q("[data-chat=link]")');
+  const firstLink=await run('q("[data-chat=link]").value');
+  assert.match(firstLink,/发布计划\.md$/);
+  await chatClick('unlink');
+  await back();
+  assert.equal(await run('!!q(".chat-link")'),false);
+  await chatClick('menu');
+  await setChat('link',notes);
+  await back();
+  await until('q(".chat-link")?.textContent.includes("关联工作区")');
+  await chatClick('menu');
+  await setChat('link',firstLink);
+  await back();
+  await until('q(".chat-link")?.textContent.includes("关联文档")');
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[other]});
+  await click('[data-action=open-file]');
+  await until('q(".editor-tab.active")?.innerText.includes("other.md") && !!q(".md-editable-host[aria-busy=false]")');
+  assert.equal(await run('q(".chat-link").title'),firstLink);
+  await fill('scope','document');
+  await fill('input','核对另一篇');
+  const beforeMismatch=calls.length;
+  await run('window.originalConfirm=window.confirm;window.confirm=text=>{window.mismatch=text;return false};true');
+  await ai('send');
+  await until('window.mismatch?.includes("other.md") && window.mismatch.includes("发布计划.md")');
+  assert.equal(calls.length,beforeMismatch);
+  await run('window.confirm=window.originalConfirm;true');
+  await ai('new');
+  await until('q(".chat-link")?.textContent.includes("other.md") && field("scope").value==="none"');
+  await switchDoc('发布计划.md');
+  await until('q(".chat-link")?.title==='+JSON.stringify(firstLink));
+  await fill('input','未发出的草稿');
+  await switchDoc('other.md');
+  assert.equal(await run('q(".chat-link").title'),firstLink);
+  assert.equal(await run('field("input").value'),'未发出的草稿');
+  await switchDoc('发布计划.md');
+  await ai('new');
   const ask=async(n,question)=>{
     reply='第'+n+'轮验证';
     await fill('input',question);
@@ -481,6 +531,7 @@ async function test() {
   };
   for(let i=1;i<=12;i++) {
     const msg=await ask(i,'验证上下文 '+i);
+    assert.ok(!JSON.stringify(msg).includes('<markdown>'));
     assert.equal(msg.length,2+2*Math.min(i-1,6));
   }
   const changeRounds=async n=>{
@@ -513,8 +564,11 @@ async function test() {
   }
   await chatClick('branch');
   await until('document.querySelectorAll(".ai-turn").length===1');
-  await chatClick('types');
+  await chatClick('menu');
+  await until('!q(".toast")');
+  await shot('association-menu');
   await chatClick('new-private');
+  await until('!q(".chat-link") && q(".chat-title")?.innerText.includes("临时对话")');
   assert.ok(!JSON.stringify(await ask(1,'这是一条临时消息')).includes('偏好标记-876'));
   const vault=(await run('lulu.ai("library")')).all;
   assert.ok(!JSON.stringify(vault).includes('这是一条临时消息'));
@@ -527,6 +581,7 @@ async function test() {
   await shot('chat-manager');
   await click('.chat-center .chat-select');
   await until('!!q(".ai-panel.expanded")&&document.querySelectorAll(".ai-turn").length===15');
+  assert.equal(await run('q(".chat-link").title'),firstLink);
   await chatClick('expand');
   await until('!!q(".ai-panel:not(.expanded)")');
   await ai('new');
@@ -544,12 +599,21 @@ async function test() {
   await setChat('rounds','17');
   await chatClick('config-chat');
   await setChat('follow','stay');
+  await setChat('start','workspace');
   await chatClick('config-model');
   await ai('remember');
   await ai('save');
   await until('!q(".settings-dialog")');
   assert.equal((await config()).options.rounds,17);
   assert.equal((await config()).options.follow,'stay');
+  assert.equal((await config()).options.start,'workspace');
+  await ai('new');
+  await until('q(".chat-link")?.textContent.includes("Linked workspace")');
+  assert.equal(await run('field("scope").value'),'none');
+  await switchDoc('other.md');
+  await until('!q(".chat-link")');
+  await switchDoc('发布计划.md');
+  await until('q(".chat-link")?.textContent.includes("Linked workspace")');
   await shot('nord');
   assert.equal(await run('document.documentElement.scrollWidth>innerWidth || q(".ai-panel").scrollWidth>q(".ai-panel").clientWidth+1'),false);
   assert.equal(await fs.readFile(path.join(notes,'发布计划.md'),'utf8'),sample);

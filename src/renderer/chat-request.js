@@ -10,7 +10,7 @@ export function useChatRequest(c,profile,input,source,docs,images,request) {
   const [preview,view]=useState(null);
   const task=useRef(null);
   const p=options({...c.p,...profile.context,rounds:s.rounds??profile.context?.rounds??c.p.rounds});
-  const doc=s.type==='document'?s.link:s.type==='workspace'?null:c.doc?.path;
+  const doc=s.type==='document'?s.link:null;
   const root=s.type==='workspace'?s.link:rootFor(c.workspaces,doc);
   const blocked=!!(s.imported||s.endpoint&&s.endpoint!==profile.endpoint&&s.allowed!==profile.endpoint);
   function plan(system='',content=input+source+docs.map(d=>d.content).join(''),history=s.turns,knowledge=false,count=images.length,summary=s.summary) {

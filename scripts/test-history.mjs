@@ -54,6 +54,16 @@ async function test() {
   await click('.hmore');
   await until('!!q(".hrowmenu [data-version-action=remove]:disabled")');
   await click('.hmore');
+  // A tracked Markdown file has enough version actions to overflow the tree menu.
+  await click('.file-node:has(.htree-badge) .tree-dots');
+  await until('!!q(".node-menu")');
+  assert.ok(await run('q(".node-menu").scrollHeight>q(".node-menu").clientHeight'));
+  await run('q(".node-menu").scrollTop=q(".node-menu").scrollHeight');
+  await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  assert.ok(await run('q(".node-menu")?.scrollTop>0'),'Scrolling the file menu must keep it open');
+  assert.ok(await run('q(".node-menu-item:last-child").getBoundingClientRect().bottom<=innerHeight'));
+  await run('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
+  await until('!q(".node-menu")');
   const treeAction=async name=>{
     await click('.file-node:has(.htree-badge) .tree-dots');
     await until('!!q(".node-menu-item")');

@@ -1,0 +1,23 @@
+.setting-caption {min-width:0;overflow-wrap:anywhere;}
+.setting-help:focus-visible {outline:2px solid var(--accent);outline-offset:1px;}
+.setting-help {
+  display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;
+  width:19px;height:19px;flex:0 0 19px;margin-inline-start:4px;
+  border-radius:50%;color:var(--text-muted);cursor:help;line-height:1;
+}
+.setting-help:is(:hover,:focus-visible,[aria-describedby]) {
+  color:var(--accent);background:var(--accent-soft);
+}
+.setting-tip {
+  position:fixed;z-index:1000;box-sizing:border-box;width:min(324px,calc(100vw - 16px));
+  padding:12px 15px;background:var(--panel);color:var(--text);
+  border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 20px #0002,0 1px 3px #0001;
+  font-size:13px;font-weight:400;line-height:1.65;white-space:normal;overflow-wrap:anywhere;text-align:start;
+}
+.setting-tip-title {font-weight:650;color:var(--accent);margin-bottom:4px;}
+.setting-tip::before {
+  content:"";position:absolute;left:var(--tip-arrow);width:10px;height:10px;
+  background:var(--panel);border:solid var(--border);border-width:1px 0 0 1px;
+}
+.setting-tip[data-side=below]::before {top:-1px;transform:translate(-50%,-50%) rotate(45deg);}
+.setting-tip[data-side=above]::before {bottom:-1px;transform:translate(-50%,50%) rotate(225deg);}

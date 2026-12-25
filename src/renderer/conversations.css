@@ -1,20 +1,23 @@
 .chat-slot:not([hidden]) {display:flex;min-height:0;flex:1;overflow:hidden;}
 .ai-panel.expanded {flex:1;width:100%;border:none;min-width:0;}
 .expanded :is(.ai-log,.ai-composer,.chat-sheet,.chat-note,.chat-title,.ai-provider,.chat-summary){width:min(96%,900px);align-self:center;box-sizing:border-box;}
-.chat-title,.chat-subhead,.chat-actions,.chat-filters,.chat-tabs,.chat-list footer,.chat-card,.memory-card,.chat-meter {
+.chat-title,.chat-subhead,.chat-actions,.chat-filters,.chat-list footer,.chat-card,.memory-card,.chat-meter {
   display:flex;align-items:center;gap:7px;min-width:0;
 }
 .chat-title,.chat-subhead {padding:6px 10px 4px;flex:none;}
 .chat-subhead b,.chat-select,.memory-card div {flex:1;min-width:0;}
-.chat-select,.chat-tabs button,.chat-meter,.chat-link {border:0;text-align:left;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:4px 6px;}
+.chat-select,.chat-meter,.chat-link {border:0;text-align:left;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:4px 6px;}
 .chat-select :is(small,strong),.chat-link {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .chat-select strong {font-weight:600;}
-.chat-link {color:var(--accent);padding:2px 16px;font-size:12px;}
-.chat-actions,.chat-filters,.chat-list footer,.chat-tabs {flex-wrap:wrap;padding:6px 10px;}
-.chat-tabs {border-bottom:1px solid var(--border);padding:0 0 8px;gap:4px;}
-.chat-tabs button,.chat-actions .btn,.chat-card {border-radius:7px;}
-.chat-tabs button {padding:6px 10px;font-size:13px;}
-.chat-tabs button:hover,.chat-card.selected,.chat-card:hover,.chat-actions [aria-pressed=true],.chat-card button[aria-pressed=true],.chat-tabs [aria-pressed=true] {
+.chat-link {color:var(--accent);padding:1px 12px 5px;font-size:12px;flex:none;}
+.chat-link svg {vertical-align:-2px;margin-right:6px;}
+.chat-link:hover {text-decoration:underline;}
+.chat-association {min-width:0;padding-bottom:10px;border-bottom:1px solid var(--border);}
+.chat-association .chat-actions {padding:8px 0 0;}
+.chat-association select {text-overflow:ellipsis;}
+.chat-actions,.chat-filters,.chat-list footer {flex-wrap:wrap;padding:6px 10px;}
+.chat-actions .btn,.chat-card {border-radius:7px;}
+.chat-card.selected,.chat-card:hover,.chat-actions [aria-pressed=true],.chat-card button[aria-pressed=true] {
   background:var(--accent-soft);color:var(--accent);
 }
 .chat-list,.chat-sheet {display:flex;flex:1;flex-direction:column;gap:8px;padding:8px;min-width:0;min-height:0;overflow-wrap:anywhere;}

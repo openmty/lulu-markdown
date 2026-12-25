@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {ArrowLeft,DatabaseBackup,Download,FileCog,LockKeyhole,Upload,CheckCircle2,LoaderCircle,FolderOpen,MessagesSquare,LibraryBig,PackageOpen} from 'lucide-react';
 import {t} from '../shared/i18n.js';
+import {Caption} from './setting-help.js';
 import {sizes} from './history-storage.js';
 import {savePreferences} from './preferences.js';
 
@@ -55,11 +56,11 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
       {exporting&&['all','files'].includes(kind)&&<p>{t('备份包括隐藏文件，可能含有敏感信息。请先保存所有修改。')}</p>}
       {exporting&&kind==='all'&&<p>{t(chatsTip)}</p>}
       {!exporting&&['all','chats'].includes(kind)&&<p>{t('导入会在本机保存并合并当前会话中的可见问答。')}</p>}
-      <label>{t('备份密码')}
+      <label><Caption name="备份密码"/>
         <input name="password" type="password" autoFocus required autoComplete="off" minLength={8} maxLength={1024}
           placeholder={t('备份密码至少需要 8 个字符')} disabled={busy}/>
       </label>
-      {exporting&&<label>{t('再次输入密码')}<input name="repeat" type="password" required autoComplete="off" disabled={busy}/></label>}
+      {exporting&&<label><Caption name="再次输入密码"/><input name="repeat" type="password" required autoComplete="off" disabled={busy}/></label>}
       <p className="backup-tip"><LockKeyhole size={15}/>{t(exporting?passwordTip:'只导入可信来源的备份。不会覆盖已有文档。')}</p>
       <div className="backup-actions">
         <button type="button" className="btn" onClick={()=>select(null)} disabled={busy}>{t('取消')}</button>
@@ -85,7 +86,7 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
     </div>}
     {Object.entries(groups).map(([kind,{icon:Icon,name,tip}])=>
       <article key={kind} className={kind==='all'?'backup-all':''}>
-        <div className="backup-title"><span><Icon size={19}/></span><h3>{t(name)}</h3>
+        <div className="backup-title"><span><Icon size={19}/></span><h3><Caption name={name}/></h3>
           {kind==='history'&&<small>{t('{docs} 个文档 · {count} 个版本',{docs:data.docs.length,count})} · {sizes(data.total)}</small>}
         </div>
         <p>{t(tip)}</p>

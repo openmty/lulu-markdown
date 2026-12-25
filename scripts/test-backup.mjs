@@ -30,7 +30,7 @@ const password='migration-test-密码';
 const apiKey='portable-secret-test-only';
 const network={mode:'intranet',origins:['http://ai.example.test']};
 const policy={scope:'workspaces',roots:[docs],draft:17,cleanup:false,merge:15,quota:10240};
-const settings={enabled:true,active:'a',remember:true,options:{rounds:10,mode:'suggest',start:'document',quota:1100,attachments:'snapshot',compression:'ai'},profiles:[
+const settings={enabled:true,active:'a',remember:true,options:{rounds:10,mode:'suggest',start:'none',quota:1100,attachments:'snapshot',compression:'ai'},profiles:[
   {id:'a',kind:'compatible',endpoint:'http://ai.example.test/v1',model:'local-model',key:apiKey,firstSeconds:88,
     context:{rounds:19},autoComplete:true,inputPrice:1.25,outputPrice:3.5},
   {id:'b',kind:'ollama',endpoint:'http://localhost:11434',model:'second'}],prompts:[{name:'翻译',text:'保留格式'}]};

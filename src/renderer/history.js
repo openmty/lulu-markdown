@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {ArrowLeft,History,Plus,Star,Settings,Archive,RotateCcw,FileText,Search,ChevronDown,Trash2,Filter,GitCompare,Download,FolderClock} from 'lucide-react';
 import {t} from '../shared/i18n.js';
+import {Caption} from './setting-help.js';
 import {normalize} from '../shared/history-diff.js';
 import {call,changed,bytes,basename} from './history-client.js';
 import {sizes,date,types,label,title,status,warning,Modal,Metadata,Metrics,MiniDiff,privacy,tip} from './history-ui.js';
@@ -28,7 +29,7 @@ function Storage({h,d,close,disable}) {
   }}>
     <strong title={d.path}>{basename(d.path)}</strong>
     <Metrics items={[['已用空间',sizes(d.size)],['独占空间',sizes(d.unique)],['共享空间',sizes(d.size-d.unique)]]}/>
-    <label><input type="checkbox" checked={inherit} onChange={e=>reset(e.target.checked)}/>{t('使用全局设置')}</label>
+    <label><input type="checkbox" checked={inherit} onChange={e=>reset(e.target.checked)}/><Caption name="使用全局设置"/></label>
     {!inherit&&<Options opts={opts} update={update}/>}
     <HistoryCleanup d={d} refresh={h.refresh}/>
     {!d.deleted&&d.state!=='off'&&<button className="herror" type="button" onClick={disable}>{t('关闭版本管理')}</button>}

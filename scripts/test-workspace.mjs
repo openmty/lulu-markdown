@@ -117,6 +117,26 @@ async function test() {
   await menu();
   await capture('workspace');
   await run('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true})); true');
+  await until('!q(".node-menu")');
+  // Constrain the viewport so even the shorter folder and workspace menus overflow.
+  const size=win.getContentSize();
+  win.setContentSize(1100,240);
+  await until('innerHeight<=250 && q(".workspace-tree").scrollHeight>q(".workspace-tree").clientHeight');
+  for(const selector of ['q(".workspace-root")','node("学习资料")','node("导读.md")']) {
+    await menu(selector);
+    assert.ok(await run('q(".node-menu").scrollHeight>q(".node-menu").clientHeight'),selector);
+    assert.equal(await run('getComputedStyle(q(".node-menu")).overscrollBehaviorY'),'contain');
+    await run('q(".node-menu").scrollTop=q(".node-menu").scrollHeight');
+    await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    assert.ok(await run('q(".node-menu")?.scrollTop>0 && q(".node-menu").getBoundingClientRect().bottom<=innerHeight'),selector);
+    await run('q(".workspace-tree").scrollTop=20');
+    await until('!q(".node-menu")');
+    await run('q(".workspace-tree").scrollTop=0');
+    await run('new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))');
+  }
+  win.setContentSize(...size);
+  await until('innerHeight>500');
+  console.log('Independent menu scrolling and dismissal on tree scroll passed');
   await run(`
     window.listing = name => node(name)?.parentElement.nextElementSibling;
     window.hasChild = (dir, name) => Array.from(listing(dir)?.querySelectorAll('.tree-name') || []).some(n=>n.textContent===name);

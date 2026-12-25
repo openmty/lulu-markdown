@@ -1,9 +1,9 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {History} from 'lucide-react';
-import {isPrivate,costOf} from '../shared/conversations.js';
+import {isPrivate,costOf,outsideAssociation} from '../shared/conversations.js';
 import {ChatTitle,ChatList,ChatExport,ChatMenu,ChatTools} from './conversation-ui.js';
-import {types} from './conversation-settings.js';
+import {Help} from './setting-help.js';
 import {useChatRequest} from './chat-request.js';
 import MarkdownIt from 'markdown-it';
 import {protect} from './history-client.js';
@@ -33,7 +33,7 @@ const actions = {
   diagram:['生成图表',diagramInstruction],
   ...vision,
 };
-const scopes = {none:'自由对话', selection:'选中内容', document:'当前文档',knowledge:'知识库'};
+const scopes = {none:'不附带正文',selection:'附带选中内容',document:'附带当前文档',knowledge:'引用知识库'};
 
 // Do not fetch resources, navigate or run embedded HTML in model replies.
 const markdown = new MarkdownIt({html:false,breaks:true}).disable(['image','link','autolink']);
@@ -149,7 +149,6 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   const session=c.session,turns=session.turns;
   const setTurns=value=>c.patch(session.id,{turns:typeof value==='function'?value(turns):value});
   const [limit,render]=useState(40);
-  const [choosing,chooseType]=useState(false);
   const [consent,ask]=useState(false);
   const [switching,propose]=useState(null);
   const [syncing,setSyncing]=useState(false);
@@ -175,6 +174,10 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   const request = useAIRequest();
   const attachments = useAttachments(tabs,request.setError,() => { if (action === 'ask' && !input.trim()) setAction('ocr'); });
   const {docs,images} = attachments;
+  useEffect(()=>{
+    c.hasAttachments.current=!!(docs.length||images.length);
+    return ()=>{c.hasAttachments.current=false;};
+  },[docs.length,images.length]);
   const log = useRef();
   const follow = useRef(true);
   const composer = useRef();
@@ -265,7 +268,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   }
   function changeModel(id,approved=false) {
     const next=config.profiles.find(m=>m.id===id);
-    if(!config.options.cross&&!approved){c.create('free','',next);return;}
+    if(!config.options.cross&&!approved){c.create({model:next});return;}
     if(!approved&&next.endpoint!==profile.endpoint&&(turns.length||input||source||docs.length||images.length||config.options.memory&&c.memories.length)){
       propose(next);return;
     }
@@ -318,6 +321,9 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
     if (retrieval.current || (!retry && !canSend)) return;
     if(!config.consent&&!isPrivate(session)){ask(true);return;}
     if(session.endpoint&&session.endpoint!==profile.endpoint&&!session.imported&&session.allowed!==profile.endpoint&&turns.length){propose(profile);return;}
+    if(!retry&&source&&outsideAssociation(session,tab?.path)&&
+      !window.confirm(t('本次正文来自会话关联范围之外。仍要发送吗？')+'\n\n'+
+        t('关联对象')+' · '+session.link+'\n'+t('当前文档')+' · '+tab.path))return;
     follow.current = true;
     const history = retry ? turns.slice(0,-1) : turns;
     let spec = retry && latest.spec;
@@ -461,14 +467,11 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
       <div className="ai-header">
         <Sparkles size={17}/><strong>{t('AI 助手')}</strong>
         <Tool label="新建对话" disabled={busy} onClick={()=>c.create()} data-ai="new"><Plus size={17}/></Tool>
-        <button className="icon-btn" aria-label={t('默认会话')} onClick={()=>chooseType(!choosing)} disabled={busy} data-chat="types">⌄</button>
         <Tool label="对话历史" disabled={busy} data-chat="history" onClick={()=>c.linkedHistory()}><History size={16}/></Tool>
         <Tool label="导出对话" disabled={!turns.length || busy} onClick={()=>c.setPanel('export')} data-ai="export"><Download size={16}/></Tool>
         <Tool label="设置" onClick={configure}><Settings size={16}/></Tool>
         <Tool label="关闭" onClick={() => c.full?c.close("ai:chat:"+c.active):setOpen(false)}><X size={17}/></Tool>
       </div>
-      {choosing&&<div className="chat-actions">{Object.entries(types).map(([k,name])=><button key={k} className="btn" data-chat={'new-'+k}
-        disabled={busy||k==='document'&&!tab||k==='workspace'&&!c.space} onClick={()=>{chooseType(false);c.create(k);}}>{t(name)}</button>)}</div>}
       {c.panel==='history'?<ChatList c={c}/>:c.panel==='menu'?<ChatMenu c={c} busy={busy} compress={chat.compress}/>:
         c.panel==='export'?<ChatExport c={c}/>:chat.details||<>
       <ChatTitle c={c} busy={busy} openSource={openSource}/>
@@ -536,14 +539,17 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
         <p>{session.endpoint||profile.endpoint} → {switching.endpoint}</p>
         <small>{t('上下文轮数')} · {t('{count} 轮',{count:Math.min(turns.length,session.rounds??switching.context?.rounds??c.p.rounds)})} · {t('会话摘要')} {session.summary?'✓':'—'}</small><p>{t('切换后清除已选附件和正文范围。')}</p>
         <div className="chat-actions"><button className="btn" onClick={()=>propose(null)}>{t('取消')}</button>
-        <button className="btn" data-chat="fresh" onClick={()=>c.create('free','',switching)}>{t('新建对话')}</button>
+        <button className="btn" data-chat="fresh" onClick={()=>c.create({model:switching})}>{t('新建对话')}</button>
         <button className="btn" data-chat="continue" onClick={()=>changeModel(switching.id,true)}>{t('允许')}</button></div></div>}
       <div className="ai-composer">
         <div className="ai-options">
-          <select data-ai="scope" aria-label={t('发送范围')} value={scope} disabled={busy || action === 'review'} onChange={e => changeScope(e.target.value)}>
-            {Object.entries(scopes).map(([id,key]) => <option key={id} disabled={id === 'none' ? action === 'format' : id!=='knowledge'&&!tab}
-              value={id}>{t(key)}</option>)}
-          </select>
+          <div className="ai-scope">
+            <select data-ai="scope" title={t('发送范围')} aria-label={t('发送范围')} value={scope} disabled={busy || action === 'review'} onChange={e => changeScope(e.target.value)}>
+              {Object.entries(scopes).map(([id,key]) => <option key={id} disabled={id === 'none' ? action === 'format' : id!=='knowledge'&&!tab}
+                value={id}>{t(key)}</option>)}
+            </select>
+            <Help name="发送范围"/>
+          </div>
           <select data-ai="action" aria-label={t('指令')} value={action} disabled={busy} onChange={e => changeAction(e.target.value)}>
             {Object.entries(actions).map(([id,[key]]) => <option key={id} value={id} disabled={(!tab && ['review','format'].includes(id))||
               (scope==='knowledge' && ['review','format','diagram',...Object.keys(vision)].includes(id))}>{t(key)}</option>)}

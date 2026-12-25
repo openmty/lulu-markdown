@@ -1,7 +1,8 @@
 import React,{useEffect,useState} from 'react';
-import {ArrowLeft,History,MessageSquare,Brain,Plus,Pin,Star,Archive,Trash2,RotateCcw,Maximize2,Minimize2,MoreHorizontal,Download,GitBranch,BarChart3,Pencil,Shield,FileText,Folder} from 'lucide-react';
+import {ArrowLeft,History,MessageSquare,Brain,Plus,Pin,Star,Archive,Trash2,RotateCcw,Maximize2,Minimize2,MoreHorizontal,Download,GitBranch,BarChart3,Pencil,Shield,FileText,Folder,Unlink} from 'lucide-react';
 import {t} from '../shared/i18n.js';
-import {basename,stats,within,isPrivate,modelKey} from '../shared/conversations.js';
+import {basename,stats,within,isPrivate,modelKey,pathId} from '../shared/conversations.js';
+import {Caption} from './setting-help.js';
 import {types} from './conversation-settings.js';
 import {citedMarkdown} from './knowledge-rag.js';
 import {sizes} from './history-storage.js';
@@ -16,7 +17,7 @@ export function IconButton({icon:Icon,label,...props}) {
 export function ChatHead({c,children}) {
   return <div className="chat-subhead"><IconButton icon={ArrowLeft} label="返回" onClick={()=>c.setPanel('')}/><b>{children}</b></div>;
 }
-const preset={all:'全部',document:'当前文档',workspace:'工作区',free:'自由对话',fav:'收藏',pin:'置顶',archive:'已归档',trash:'回收站'};
+const preset={all:'全部',document:'当前文档',workspace:'工作区',free:'未关联',fav:'收藏',pin:'置顶',archive:'已归档',trash:'回收站'};
 const days=['今天','昨天','最近 7 天','最近 30 天','更早'];
 export function ChatList({c,center=false}) {
   const [filter,choose]=useState('all'),[query,search]=useState(''),[order,sort]=useState('updated'),[model,pick]=useState('');
@@ -45,10 +46,10 @@ export function ChatList({c,center=false}) {
   const group=s=>s.deleted?'trash':s.archive?'archive':'all';
   function filterRow(s) {
     if(needle&&!matches.has(s.id)||model&&s.model!==model&&!s.turns.some(m=>m.model===model)||from&&s.created<new Date(from).getTime()
-      ||files&&!s.turns.some(m=>m.files?.length)||link&&s.link!==link)return false;
+      ||files&&!s.turns.some(m=>m.files?.length)||link&&pathId(s.link)!==pathId(link))return false;
     if(['archive','trash'].includes(filter))return group(s)===filter;
     if(group(s)!=='all')return false;
-    if(filter==='document')return s.type==='document'&&(center||!c.doc||s.link===c.doc.path);
+    if(filter==='document')return s.type==='document'&&(center||!c.doc||pathId(s.link)===pathId(c.doc.path));
     if(filter==='workspace')return center?s.type==='workspace':within(c.space,s.link);
     if(filter==='free')return s.type==='free';
     return filter==='all'||s[filter];
@@ -170,6 +171,38 @@ export function ChatExport({c,list=[c.session],close=()=>c.setPanel('')}) {
   </section>;
 }
 
+function Association({c}) {
+  const s=c.session;
+  const roots=new Map(c.workspaces.map(w=>[pathId(w.rootPath),w.rootPath]));
+  const paths=new Map(c.documents.filter(d=>d.path&&!d.closed).map(d=>[pathId(d.path),d.path]));
+  // A restored chat can point to a document or workspace that isn't open.
+  if(s.link)(s.type==='workspace'?roots:paths).set(pathId(s.link),s.link);
+  function change(link) {
+    const type=!link?'free':roots.has(pathId(link))?'workspace':'document';
+    c.patch(s.id,{type,link});
+    c.suggest('');
+  }
+  const group=(items,title)=>{
+    if(!items.size)return null;
+    const names=new Map();
+    for(const path of items.values())names.set(basename(path),(names.get(basename(path))||0)+1);
+    return <optgroup label={t(title)}>{[...items.values()].map(path=>
+      <option key={path} value={path} title={path}>{names.get(basename(path))>1?path:basename(path)}</option>)}</optgroup>;
+  };
+  return <div className="chat-association">
+    <label><Caption name="关联对象" topic="chat.link"/>
+      <select data-chat="link" title={s.link} value={s.link||''} onChange={e=>change(e.target.value)}>
+        <option value="">{t('未关联')}</option>
+        {group(paths,'关联文档')}{group(roots,'关联工作区')}
+      </select>
+    </label>
+    <div className="chat-actions">
+      {s.link&&<button className="btn" data-chat="unlink" onClick={()=>change('')}><Unlink size={14}/>{t('解除关联')}</button>}
+      <button className="btn" data-chat="new-private" onClick={()=>c.create({type:'private'})}><Shield size={14}/>{t('新建临时对话')}</button>
+    </div>
+  </div>;
+}
+
 export function ChatMenu({c,busy,compress}) {
   const s=c.session,[title,name]=useState(s.title),[text,edit]=useState(s.summary?.text||'');
   const patch=fields=>c.patch(s.id,fields);
@@ -177,14 +210,11 @@ export function ChatMenu({c,busy,compress}) {
   return <section className="chat-sheet ai-settings">
     <ChatHead c={c}>{t('当前会话')}</ChatHead>
     <fieldset disabled={busy}>
+      {!isPrivate(s)&&<Association c={c}/>}
       <div className="ai-row"><input maxLength={100} data-chat="rename" placeholder={t('会话标题')} value={title} onChange={e=>name(e.target.value)}/>
         <button className="btn" onClick={()=>{patch({title:title.trim(),custom:true});c.setPanel('');}}>{t('重命名')}</button></div>
       {!isPrivate(s)&&<>
         <div className="chat-actions">{[['pin','置顶'],['fav','收藏'],['archive','归档']].map(([k,v])=><button key={k} className="btn" aria-pressed={!!s[k]} onClick={()=>patch({[k]:!s[k]})}>{t(v)}</button>)}</div>
-        <label>{t('关联对象')}<select value={s.link||''} onChange={e=>patch({link:e.target.value,type:!e.target.value?'free':c.workspaces.some(w=>w.rootPath===e.target.value)?'workspace':'document'})}>
-          <option value="">{t('自由对话')}</option>
-          {[...new Set([s.link,...c.workspaces.map(w=>w.rootPath),...c.documents.map(d=>d.path)].filter(Boolean))].map(k=><option key={k}>{k}</option>)}
-        </select></label>
         <div className="chat-actions">
           <button className="btn" disabled={!s.turns.length} onClick={()=>c.fork(s.turns.length-1)}>{t('复制会话')}</button>
           <button className="btn" onClick={()=>c.editMemory({scope:'session',link:s.id,source:s.id})}>{t('AI 记忆')}</button>
@@ -206,18 +236,22 @@ export function ChatMenu({c,busy,compress}) {
   </section>;
 }
 export function ChatTitle({c,busy,openSource}) {
-  const s=c.session,[menu,toggle]=useState(false);
+  const s=c.session;
   const hint=c.sessions.find(x=>x.id===c.hint);
   return <>
     <div className="chat-title">
-      {isPrivate(s)?<Shield size={15}/>:s.type==='document'?<FileText size={15}/>:s.type==='workspace'?<Folder size={15}/>:<MessageSquare size={15}/>}
+      {isPrivate(s)?<Shield size={15}/>:<MessageSquare size={15}/>}
       <button className="chat-select" title={s.link} onClick={()=>c.setPanel('menu')}>
-        <strong>{isPrivate(s)?t('临时对话'):s.title||t(types[s.type])}</strong>
+        <strong>{isPrivate(s)?t('临时对话'):s.title||t('新建对话')}</strong>
       </button>
       <IconButton icon={c.full?Minimize2:Maximize2} label={c.full?'返回':'展开对话'} data-chat="expand" onClick={c.full?c.collapse:c.expand}/>
       <IconButton icon={MoreHorizontal} label="当前会话" data-chat="menu" onClick={()=>c.setPanel('menu')}/>
     </div>
-    {s.link&&<button className="chat-link" title={s.link} disabled={s.type!=='document'} onClick={()=>openSource({file:s.link,name:basename(s.link)})}>{basename(s.link)}</button>}
+    {s.link&&<button className="chat-link" title={s.link} data-chat="association"
+      onClick={()=>s.type==='document'?openSource({file:s.link,name:basename(s.link)}):c.setPanel('menu')}>
+      {s.type==='document'?<FileText size={13}/>:<Folder size={13}/>}
+      {t(s.type==='document'?'关联文档':'关联工作区')} · {basename(s.link)}
+    </button>}
     {isPrivate(s)&&<small className="chat-note">{t('临时对话不会保存，也不会使用记忆。')}</small>}
     {s.imported&&<div className="chat-note">{t('历史内容尚未授权发送')}
       <button className="btn" onClick={()=>confirm(t('允许将历史发送至当前服务？')+'\n'+c.profile.endpoint)&&c.patch(s.id,{imported:false,allowed:c.profile.endpoint})}>{t('允许')}</button></div>}

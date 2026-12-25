@@ -166,6 +166,9 @@ async function test() {
     await run('row('+JSON.stringify(path.basename(file))+').querySelector(".tree-dots").click()');
     await run('q(".tab-strip")?.dispatchEvent(new Event("scroll"));true');
     await until('all(".temporary-files .node-menu-item").length===12');
+    await run('var menu=q(".temporary-files .node-menu");menu.style.maxHeight="200px";menu.scrollTop=menu.scrollHeight');
+    await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    assert.ok(await run('q(".temporary-files .node-menu")?.scrollTop>0'),'Scrolling a temporary file menu must keep it open');
     for(const item of ['新建关联对话','查看关联对话','AI 记忆'])assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==='+JSON.stringify(item)+')'));
     assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==="排除此文件的版本记录")'));
     assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==="启用版本管理")'));

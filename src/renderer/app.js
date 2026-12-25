@@ -70,14 +70,6 @@ if (typeof document !== 'undefined') {
 }
 // Also close menus when the native title bar steals focus (main forwards
 // this via IPC) or the renderer loses window focus for any reason.
-// Close open node menus when the tree scrolls so fixed-positioned menus
-// never detach from their anchor row.
-if (typeof document !== 'undefined') {
-  const onTreeScroll = event => {
-    if (event.target.closest?.('.workspace-tree')) closeOpenMenus();
-  };
-  document.addEventListener('scroll', onTreeScroll, true);
-}
 if (typeof window !== 'undefined') {
   if (window.lulu?.onMenuDismiss) {
     window.lulu.onMenuDismiss(() => closeOpenMenus());
@@ -124,7 +116,7 @@ function menuPosStyle(anchorEl, extra) {
   if (left + estW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - 8 - estW);
   let top = r.bottom + 4;
   if (top + estH > window.innerHeight - 8) top = Math.max(8, r.top - estH - 4);
-  return { position: 'fixed', left, top, zIndex: 200, ...extra };
+  return { left, '--menu-top': top + 'px', ...extra };
 }
 function locationAction(target,show) {
   return {label:t('打开所在位置'),icon:<FolderOpen size={13}/>,run:async () => {
@@ -441,7 +433,8 @@ function WorkspaceTree({ workspaces, temporaryFiles, activeTabId, onRemoveTempor
 
   return (
     <div className="workspace-panel">
-      <div className="workspace-tree" style={{ flex: 1, overflow: 'auto', padding: 8 }}>
+      {/* Only scrolling the tree moves the anchor. The menu scrolls independently. */}
+      <div className="workspace-tree" onScroll={closeOpenMenus}>
         {temporaryFiles.length > 0 && (
           <div className="temporary-files" role="group" aria-label={t('临时文件')} ref={temporaryList}>
             {temporaryFiles.map(tab => {
@@ -726,7 +719,7 @@ function App() {
       if(action==='memory')return chats.editMemory({scope:type,link:path});
       if(action==='history')return chats.linkedHistory(path);
       if(!ai?.enabled)return setPage('ai');
-      chats.create(type,path);
+      chats.create({type,link:path});
     }
     window.addEventListener('lulu-chat',choose);
     return ()=>window.removeEventListener('lulu-chat',choose);

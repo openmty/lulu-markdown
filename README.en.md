@@ -153,6 +153,7 @@ The screenshot uses sample replies from a local test service. Your selected mode
 
 ![Find a conversation from the chat history sidebar](.github/screenshots/en/chat-history.png)
 
+- **Link a chat and choose what to send.** Click + to start a chat linked to the active document by default. Use the composer to include a selection, the document or knowledge base results. No document text is attached by default. Use ⋯ by the chat title to change or remove the link or start a temporary chat.
 - **Save and find chats.** Choose encrypted local history on first send. Click the clock to search titles, paths, summaries and messages. In the chat manager, archive, restore or export selected chats to Markdown, PDF or DOCX. Branch from a reply to copy only the conversation up to that point.
 - **Choose what goes to the model.** Send up to 6 prior turns by default. Set 0–100 globally, per model or per chat. Zero omits prior turns and summaries. Compression runs locally by default. Optional AI summaries and titles use the current service and may cost extra.
 - **Manage memory.** Under **Settings → AI memory**, scope a preference to a chat, document, workspace or all files. Set an expiry and allowed models. Saving is manual by default. Temporary chats skip memory, history and backups.

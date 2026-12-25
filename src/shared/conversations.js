@@ -1,11 +1,13 @@
 import {estimateTokens} from './ai-editing.js';
 
 export const contextDefaults={rounds:6,window:32768,reserve:4096,historyPercent:30,memoryPercent:5,threshold:75,summaryLimit:2048,compression:'local'};
-export const chatDefaults={...contextDefaults,follow:'hint',start:'free',resume:true,title:'local',cross:true,
+export const chatDefaults={...contextDefaults,follow:'hint',start:'document',resume:true,title:'local',cross:true,
   memory:true,mode:'manual',retention:0,trash:30,quota:1024,clean:true,attachments:'reference',keepThinking:false,background:false};
 export const ranges={rounds:[0,100],window:[4096,1048576],reserve:[256,131072],historyPercent:[10,80],
   memoryPercent:[1,20],threshold:[50,95],summaryLimit:[256,16384],quota:[1,102400],trash:[1,365],retention:[0,3650]};
-const choices={follow:['hint','stay','follow'],start:['free','document','workspace'],title:['local','manual','ai'],
+// Legacy "free" was the default in pre-release profiles. It falls back to
+// document linking for new chats. "none" is an explicit opt-out from now on.
+const choices={follow:['hint','stay','follow'],start:['document','workspace','none'],title:['local','manual','ai'],
   compression:['off','local','ai'],mode:['manual','suggest','auto'],attachments:['none','reference','snapshot']};
 export function options(data={},base=chatDefaults) {
   const out={...base};
@@ -23,6 +25,15 @@ export const basename=p=>p?.split(/[\\/]/).pop()||'';
 export const within=(root,p)=>root&&p&&(pathId(root)===pathId(p)||pathId(p).startsWith(pathId(root)+'/'));
 export const rootFor=(spaces,p)=>spaces.map(w=>w.rootPath).filter(r=>within(r,p)).sort((a,b)=>b.length-a.length)[0];
 export const isPrivate=s=>s?.type==='private';
+export function chatAssociation(start,file,workspaces) {
+  const link=start==='document'?file:start==='workspace'?rootFor(workspaces,file):'';
+  return link?{type:start,link}:{type:'free',link:''};
+}
+export function outsideAssociation(session,file) {
+  if(!session.link||!file)return false;
+  if(session.type==='document')return pathId(session.link)!==pathId(file);
+  return session.type==='workspace'&&!within(session.link,file);
+}
 export function makeSession(type='free',link='',profile={}) {
   return {id:crypto.randomUUID(),type,link,title:'',created:Date.now(),updated:Date.now(),
     kind:profile.kind,model:profile.model,endpoint:profile.endpoint,profileId:profile.id,turns:[]};

@@ -3,6 +3,7 @@ import {ArrowRight,HardDrive,RotateCcw,TriangleAlert,Power,FileCheck,Folders,Fil
 import {pathKey} from './temporary-files.js';
 import {t} from '../shared/i18n.js';
 import {basename,call,changed} from './history-client.js';
+import {Caption,Help} from './setting-help.js';
 
 const MB=1024**2;
 export function sizes(n=0) {
@@ -18,7 +19,7 @@ export function StorageMeter({data,compact=false,quota=data.config.quota}) {
   const value=percent>0&&percent<.1?'<0.1%':Number(percent.toFixed(1))+'%';
   const groups=Object.entries(captions).filter(([key])=>key!=='unused'||data.breakdown?.unused>0);
   return <div className={'hst-meter'+(compact?' compact':'')} data-level={percent>=100?'full':percent>=80?'high':'normal'}>
-    <div className="hst-meter-title"><span><HardDrive size={15}/>{t('已用空间')} <strong>{sizes(data.total)}</strong> / {sizes(cap)}</span><b>{value}</b></div>
+    <div className="hst-meter-title"><span><HardDrive size={15}/>{compact?t('已用空间'):<Caption name="已用空间"/>} <strong>{sizes(data.total)}</strong> / {sizes(cap)}</span><b>{value}</b></div>
     <div className="hst-track" role="meter" aria-label={t('已用空间')} aria-valuenow={Math.min(100,percent)} aria-valuemin="0" aria-valuemax="100" aria-valuetext={sizes(data.total)+' / '+sizes(cap)+' · '+value}>
       {data.total>0&&<div className="hst-filled" style={{width:Math.min(100,percent)+'%'}}>
         {groups.map(([key,name])=>data.breakdown?.[key]>0&&<span key={key} data-part={key} title={t(name)+' · '+sizes(data.breakdown[key])} style={{flexGrow:data.breakdown[key]}}/>)}
@@ -40,7 +41,7 @@ function SelectNumber({field,label,opts,update}) {
   const other=custom||!values.includes(n);
   const put=value=>update({...opts,[field]:value});
   const format=value=>field==='quota'?sizes(value*MB):!value?t(field==='merge'?'关闭':'永久'):value;
-  return <label className="hst-select"><span>{t(label)}</span>
+  return <label className="hst-select"><Caption name={label} topic={'history.'+field}/>
     <select data-policy={field} value={other?'custom':n} onChange={e=>{
       const other=e.target.value==='custom';setCustom(other);if(!other)put(Number(e.target.value));
     }}>
@@ -53,7 +54,7 @@ function SelectNumber({field,label,opts,update}) {
 }
 export function Options({opts,update,global=false,short=false}) {
   const check=(field,label)=><label><input type="checkbox" data-policy={field} checked={!!opts[field]}
-    onChange={e=>update({...opts,[field]:field==='draft'?(e.target.checked?5:0):e.target.checked})}/>{t(label)}</label>;
+    onChange={e=>update({...opts,[field]:field==='draft'?(e.target.checked?5:0):e.target.checked})}/><Caption name={label} topic={'history.check.'+field}/></label>;
   const choice=(field,label)=><SelectNumber {...{field,label,opts,update}}/>;
   return <div className="hopts">
     {!short&&<b>{t('自动记录')}</b>}
@@ -90,13 +91,14 @@ export function HistoryCleanup({d,refresh}) {
   return <div className="hst-clean">
     <small>{t('自动清理按小时、天、周逐步精简。保留命名、备注、星标、待恢复草稿和最新版本。')}</small>
     {!d?.deleted&&<div className="hrow">
-      <input type="date" value={before} aria-label={t('清理此前记录')} onChange={e=>set(e.target.value)}/>
+      <input type="date" value={before} aria-label={t('清理此前记录')} onChange={e=>set(e.target.value)}/><Help name="清理此前记录"/>
       <button className="btn" type="button" disabled={busy} onClick={()=>clean('ordinary')}>{t(before?'清理此前记录':'清理普通历史')}</button>
       {!d&&<button className="btn" type="button" disabled={busy} onClick={()=>clean('orphans')}>{t('清理孤立资源')}</button>}
+      {!d&&<Help name="清理孤立资源"/>}
     </div>}
     {!d&&<div className="hrow">
       <button className="btn" disabled={busy} type="button" onClick={()=>clean('trash')}>{t('清理回收站')}</button>
-      <label><input type="checkbox" checked={includeProtected} onChange={e=>include(e.target.checked)}/>{t('包含命名、备注和星标版本')}</label>
+      <label><input type="checkbox" checked={includeProtected} onChange={e=>include(e.target.checked)}/><Caption name="包含命名、备注和星标版本"/></label>
     </div>}
     {msg&&<small role="status">{msg}</small>}
   </div>;
@@ -128,7 +130,7 @@ function shortPath(file) {
 }
 function RecordingScope({opts,update,workspaces,excluded,restore}) {
   return <div className="hst-scope">
-    <b>{t('记录范围')}</b>
+    <b><Caption name="记录范围"/></b>
     <div role="group" aria-label={t('记录范围')} className="hst-modes">
       {Object.entries(scopes).map(([key,[Icon,label]])=><button type="button" key={key} data-scope={key}
         aria-pressed={opts.scope===key} onClick={()=>update({...opts,scope:key})}><Icon size={16}/>{t(label)}</button>)}
@@ -137,16 +139,16 @@ function RecordingScope({opts,update,workspaces,excluded,restore}) {
     {opts.scope==='workspaces'&&<div className="hst-roots">
       {workspaces.map(({rootPath,name})=>{
         const checked=opts.roots.some(r=>pathKey(r)===pathKey(rootPath));
-        return <label key={rootPath} title={rootPath}>
+        return <label key={rootPath}>
           <input type="checkbox" data-root={rootPath} checked={checked} onChange={()=>update({...opts,
             roots:checked?opts.roots.filter(r=>pathKey(r)!==pathKey(rootPath)):[...opts.roots,rootPath]})}/>
-          <span><strong>{name}</strong><small>{shortPath(rootPath)}</small></span>
+          <span title={rootPath}><strong>{name}</strong><small>{shortPath(rootPath)}</small></span><Help name="指定工作区"/>
         </label>;
       })}
       {!opts.roots.length&&<small className="herror">{t(workspaces.length?'请至少选择一个工作区':'请先添加工作区')}</small>}
     </div>}
     <details className="hst-exclusions">
-      <summary><ShieldOff size={13}/> {t('已排除的文件')} · {excluded.length}</summary>
+      <summary><ShieldOff size={13}/> <Caption name="已排除的文件"/> · {excluded.length}</summary>
       <small>{t('在文件菜单中排除敏感文档。排除优先于所有记录范围，已有历史会保留。')}</small>
       {excluded.map(file=><div key={file}><span title={file}>{shortPath(file)}</span>
         <button type="button" onClick={()=>restore(file)}>{t('取消版本排除')}</button></div>)}
@@ -168,7 +170,7 @@ export function HistorySettings({open,workspaces=[]}) {
     catch(e){message(e.message);}
   };
   if(manage)return <div className="hist hst-settings">
-    <div className="hrow"><button className="btn" onClick={()=>show(false)}>← {t('设置')}</button><b>{t('管理存储空间')}</b></div>
+    <div className="hrow"><button className="btn" onClick={()=>show(false)}>← {t('设置')}</button><b><Caption name="管理存储空间"/></b></div>
     <StorageDashboard data={data} refresh={refresh} open={open}/>
   </div>;
   return <form className="hist hst-settings" onSubmit={async e=>{
@@ -179,7 +181,7 @@ export function HistorySettings({open,workspaces=[]}) {
     <RecordingScope {...{opts,update,workspaces,restore}} excluded={data.excluded}/>
     <StorageMeter data={data} quota={opts.quota}/>
     <div className="hrow"><button className="btn" type="button" onClick={()=>show(true)}>{t('管理存储空间')}<ArrowRight size={14}/></button>
-      <button className="btn" type="button" onClick={()=>{set({...data.defaults});message('');}}><RotateCcw size={13}/>{t('恢复默认设置')}</button></div>
+      <button className="btn" type="button" onClick={()=>{set({...data.defaults});message('');}}><RotateCcw size={13}/>{t('恢复默认设置')}</button><Help name="恢复默认设置"/></div>
     <Options opts={opts} update={update} global/>
     <small>{t('历史仅保存在本机，未加密，不参与搜索、知识库索引或 AI 请求。')}</small>
     <div className="hrow hst-save"><span role="status">{msg}</span><i/><button disabled={opts.scope==='workspaces'&&!opts.roots.length} className="btn primary">{t('保存')}</button></div>

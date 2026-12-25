@@ -4,7 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {chatDefaults as p,options,makeSession,branch,persisted,planContext,modelKey,selectMemory,
-  candidate,rootFor,shouldRemove,stats,costOf} from '../src/shared/conversations.js';
+  candidate,rootFor,shouldRemove,stats,costOf,chatAssociation,outsideAssociation} from '../src/shared/conversations.js';
 import {ConversationStore,legacySessions} from '../src/main/conversation-store.js';
 import {readChats,writeChats} from '../src/main/migration.js';
 
@@ -19,6 +19,24 @@ test('chat options distinguish zero from an invalid setting and leave room for o
   for(const rounds of [-1,null,101,1.2,''])assert.equal(options({rounds}).rounds,6);
   assert.equal(options({window:4096,reserve:5000}).reserve,3584);
   assert.equal(p.mode,'manual');assert.equal(p.follow,'hint');
+});
+test('automatic links use real document paths and the closest workspace without changing stored chats',()=>{
+  const workspaces=[{rootPath:'C:/docs'},{rootPath:'C:/docs/spec'}];
+  const file='C:/docs/spec/brief.md';
+  const none={type:'free',link:''};
+  assert.equal(p.start,'document');
+  assert.equal(options({start:'free'}).start,'document');
+  assert.equal(options({start:'none'}).start,'none');
+  assert.deepEqual(chatAssociation(p.start,file,workspaces),{type:'document',link:file});
+  assert.deepEqual(chatAssociation('workspace',file,workspaces),{type:'workspace',link:'C:/docs/spec'});
+  assert.deepEqual(chatAssociation('workspace','D:/temp.md',workspaces),none);
+  assert.deepEqual(chatAssociation('none',file,workspaces),none);
+  assert.deepEqual(chatAssociation(p.start,undefined,workspaces),none);
+  assert.equal(outsideAssociation(session,'c:\\DOCS\\note.md'),false);
+  assert.equal(outsideAssociation(session,file),true);
+  assert.equal(outsideAssociation({type:'workspace',link:'C:/docs'},file),false);
+  assert.equal(outsideAssociation({type:'workspace',link:'C:/docs'},'C:/docs2/brief.md'),true);
+  assert.equal(outsideAssociation(none,file),false);
 });
 test('context excludes opted-out turns, hidden history, old attachments and over-budget selections',()=>{
   const plan=fields=>planContext({session,p,...fields});

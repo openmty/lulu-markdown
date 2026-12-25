@@ -1,6 +1,10 @@
 # Lulu MD 0.3.0 智能编辑
 
-本地开发分支 `dev-ai-0-3-0` 基于 `dev-ai-0-2-0` 的 `7c085fb`。本页记录开发预览的操作与验证方法。正式下载以 [GitHub Releases](https://github.com/openmty/lulu-markdown/releases) 为准。
+本地开发分支 `dev-ai-0-3-0` 基于 `dev-ai-0-2-0` 的 `7c085fb`。本文按 `c0e5eef` 核对交互与验收。正式下载以 [GitHub Releases](https://github.com/openmty/lulu-markdown/releases) 为准。
+
+## 设计边界
+
+补全、审阅和显式对话共用模型配置。补全优先级最低，输入变化即取消。审阅按发送时的正文版本和具体片段定位，采纳前重验上下文。正文和源码共用同一套应用与撤销逻辑。附件只对本轮有效。发生中断时保留编辑区内容，重试由用户控制。回归时分别使用只返回思考、分段输出、超时及重复原文样例。
 
 ## 开始使用
 

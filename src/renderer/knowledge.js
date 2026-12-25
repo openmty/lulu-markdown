@@ -196,7 +196,10 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
     try {setDetail({...await knowledge('detail',{ids,file:doc.file}),file:doc.file});}
     catch (e) {report(e.message);}
   }
-  function locate(row){close();openSource(row);}
+  function locate(row){
+    if(row.file.startsWith('lulu-index://'))return report(t('仅有索引快照。编辑知识库并选择本机来源后可恢复同步。'));
+    close();openSource(row);
+  }
   const action=(key,label,icon,run)=><button data-kb={key} className="icon-btn" title={t(label)} aria-label={t(label)}
     disabled={!!status} onClick={run}>{icon}</button>;
   return <dialog className="kb-dialog" ref={dialog} onCancel={e=>{e.preventDefault();close();}} aria-label={t('知识库')}>
@@ -221,20 +224,21 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
           <>
             <div className="kb-tools">
               <div className="kb-row"><h3 title={item.name}>{item.name}</h3>
-                {action('edit','编辑知识库',<Pencil size={15}/>,()=>setDraft(item))}
-                {action('sync','立即同步',<RefreshCw size={15}/>,()=>current('sync'))}
-                {item.paused?action('resume','继续索引',<Play size={15}/>,()=>current('sync')):
-                  action('pause','暂停索引',<Pause size={15}/>,()=>current('pause'))}
+                {action('edit','编辑知识库',<Pencil size={15}/>,()=>setDraft(item.detached?{...item,sources:[]}:item))}
+                {!item.detached&&action('sync','立即同步',<RefreshCw size={15}/>,()=>current('sync'))}
+                {!item.detached&&(item.paused?action('resume','继续索引',<Play size={15}/>,()=>current('sync')):
+                  action('pause','暂停索引',<Pause size={15}/>,()=>current('pause')))}
                 {action('remove','删除知识库',<Trash2 size={15}/>,()=>{
                   if (window.confirm(t('删除知识库“{name}”？原始文件会保留。',{name:item.name}))) current('remove');
                 })}
               </div>
+              {item.detached&&<small>{t('仅有索引快照。编辑知识库并选择本机来源后可恢复同步。')}</small>}
               {item.description&&<small>{item.description}</small>}
               <details><summary>{t('{count} 篇文档',{count:item.files})} · {t('{count} 个片段',{count:item.chunks})}
                 {item.updated?' · '+new Date(item.updated).toLocaleString():''}</summary>
                 {item.sources.map(p=><small key={p}>{p}</small>)}
                 <div className="kb-row">
-                  <button className="btn" data-kb="rebuild" disabled={!!status} onClick={()=>{
+                  <button className="btn" data-kb="rebuild" disabled={!!status||item.detached} onClick={()=>{
                     if (window.confirm(t('重新建立索引并清除相关检索摘要？'))) current('rebuild');
                   }}>{t('重新建立索引')}</button>
                   {status?<button className="btn" onClick={()=>job.current?.abort()}>{status} · {t('停止')}</button>:

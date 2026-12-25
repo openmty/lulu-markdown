@@ -1,4 +1,8 @@
 import './settings.css';
+import {HistoryContext,historyId,useHistory,protect,saved,call as historyCall,changed as historyChanged} from './history-client.js';
+import {HistoryTab,HistoryForm,HistoryStatus,HistoryDelete} from './history.js';
+import {HistoryBadge} from './history-ui.js';
+import {History,BookmarkPlus,PauseCircle,PlayCircle,ShieldOff} from 'lucide-react';
 import './ai.css';
 import {AIPanel} from './ai-panel.js';
 import {KnowledgeDialog} from './knowledge.js';
@@ -147,6 +151,10 @@ function directoryActions(dir, onName, rename, show) {
 function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpenFile, onDirToggle, onRefresh, show, transfers, registerMenu, onClose, active, onDeleted }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const isFile = !isDir;
+  const history=React.useContext(HistoryContext);
+  const markdown=isFile&&/\.(md|mdx|markdown)$/i.test(node.name);
+  const tracked=markdown&&history.find(nodePath);
+  const excluded=markdown&&history.excluded(nodePath);
   const item = { name:node.name, path:nodePath, parent, isDir, temporary:node.temporary };
   const doCopy = () => transfers.copy(item);
   const doPaste = () => transfers.paste(isDir ? nodePath : parent,node.temporary);
@@ -155,7 +163,7 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
     const message = isFile
       ? t('删除文件“{name}”？此操作不可撤销。', {name:node.name})
       : t('删除目录“{name}”及其全部内容？此操作不可撤销。', {name:node.name});
-    if (!window.confirm(message)) return;
+    if (!tracked&&!window.confirm(message)) return;
     const result = await onDeleted(nodePath);
     if (result.canceled) return;
     if (result.ok) { show(t('已删除'), 'success'); onRefresh(); }
@@ -170,6 +178,15 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
         { label: t('粘贴'), icon: <ClipboardPaste size={13} />, run: doPaste },
         locationAction(nodePath,show),
         libraryAction(nodePath,show,node.temporary),
+        ...(markdown&&(tracked||!excluded&&!history.off)?[{label:tracked?t('历史版本')+' · '+tracked.count:t('启用版本管理'),icon:<History size={13}/>,run:()=>history.open(nodePath)}]:[]),
+        ...(tracked&&!tracked.missing&&!history.off&&!excluded?[
+          ...(!tracked.blocked?[{label:t('创建版本'),icon:<BookmarkPlus size={13}/>,run:()=>history.open(nodePath,true)}]:[]),
+          {label:t(tracked.blocked?'手动启用此文件':tracked.state==='active'?'暂停记录':'继续记录'),
+            icon:!tracked.blocked&&tracked.state==='active'?<PauseCircle size={13}/>:<PlayCircle size={13}/>,
+            run:()=>history.toggle(tracked)},
+          {label:t('此文件的设置'),icon:<Settings size={13}/>,run:()=>history.open(nodePath,'settings')},
+        ]:[]),
+        ...(markdown?[{label:t(excluded?'取消版本排除':'排除此文件的版本记录'),icon:<ShieldOff size={13}/>,run:()=>history.exclude(nodePath,!excluded)}]:[]),
         { label: t('删除文件'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
       ]
     : [
@@ -201,6 +218,7 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
           {isDir ? <Folder size={14} /> : fileIconFor(node.name)}
         </span>
         <span className="tree-name" title={node.temporary ? node.path : node.name}>{node.name}</span>
+        {excluded?<ShieldOff size={13} aria-label={t('已排除')}/>:tracked&&<HistoryBadge doc={tracked}/>}
         <button className="tree-dots" title={t('更多操作')}
                   ref={dotsRef}
                   onClick={(e) => {
@@ -659,7 +677,7 @@ function EditorTabs({tabs, activeId, onSelect, onClose}) {
     {tabs.map(tab => (
       <div key={tab.id} className={tab.id === activeId ? 'editor-tab active' : 'editor-tab'}
         onClick={() => onSelect(tab.id)} title={tab.path}>
-        <FileText size={13} />
+        {tab.id===historyId?<History size={13}/>:<FileText size={13} />}
         <span className="tab-name">{tab.name}</span>
         {tab.dirty && <span className="dirty" title={t('未保存的更改')} />}
         <button className="tab-close" aria-label={t('关闭') + ' ' + tab.name}
@@ -692,6 +710,8 @@ function App() {
     return ()=>window.removeEventListener('lulu-library',open);
   },[]);
   const [ai,setAI] = useState(null);
+  const chatRef=useRef(null);
+  const [chatRevision,refreshChats]=useState(0);
   const [aiOpen,setAIOpen] = useState(false);
   const { toast, show, clear: clearToast } = useToast();
   useEffect(() => {
@@ -790,7 +810,10 @@ function App() {
 
   const removeWorkspace = useCallback(async (rootPath) => {
     const result = await api.workspaceRemove(rootPath);
-    if (result.ok) setWorkspaces(prev => prev.filter(w => w.rootPath !== rootPath));
+    if (result.ok) {
+      setWorkspaces(prev => prev.filter(w => w.rootPath !== rootPath));
+      historyCall('unmount',{path:rootPath}).then(historyChanged).catch(e=>show(e.message,'error'));
+    }
     else show(result.error, 'error');
   }, [show]);
 
@@ -799,6 +822,7 @@ function App() {
   }
 
   function onPathChange(oldPath, newPath, moved) {
+    historyCall('relocate',{path:oldPath,to:newPath,root:history.root(newPath)}).then(historyChanged).catch(history.report);
     const from = pathKey(oldPath);
     setDocuments(prev => prev.map(tab => {
       const current = normalizedPath(tab.path);
@@ -880,27 +904,40 @@ function App() {
     setActiveTabId(tab.id);
     locate(tab);
   }, [documents, activeTabId, reveal, show]);
-  const openSource=row=>openFile(row.file,row.name,row.from==null?null:row);
+  const openSource=row=>row.file.startsWith('lulu-index://')
+    ?show(t('仅有索引快照。编辑知识库并选择本机来源后可恢复同步。'),'error')
+    :openFile(row.file,row.name,row.from==null?null:row);
 
   function applyClose(next, active = activeTabId) {
     setDocuments(next);
-    if (!active || next.some(tab => !tab.closed && tab.id === active)) return;
+    if (!active || active===historyId || next.some(tab => !tab.closed && tab.id === active)) return;
     const last = next.findLast(tab => !tab.closed);
     setActiveTabId(last?.id ?? null);
   }
   function closeTab(tabId, {removeFromList = false} = {}) {
+    if(tabId===historyId) return history.close();
     const tab = documents.find(item => item.id === tabId);
     if (!tab) return;
     if (tab.dirty && !window.confirm(t('“{name}”有未保存的更改，确定放弃更改并关闭？',{name:tab.name}))) return;
+    if(tab.dirty) history.dismiss(tab);
     applyClose(tab.temporary && !removeFromList
       ? documents.map(item => item === tab ? closedTemporaryFile(tab) : item)
       : documents.filter(item => item !== tab));
   }
+  const [deleteHistory,askDelete]=useState(null);
   async function onDeleted(file) {
     const key = pathKey(file);
     const affected = documents.filter(tab => pathKey(tab.path) === key || pathKey(tab.path).startsWith(key + '/'));
     if (affected.some(tab => tab.dirty) && !window.confirm(t('所选项目包含未保存的更改，仍要放弃更改并删除吗？'))) return {canceled:true};
+    const tracked=history.data.docs.filter(d=>!d.deleted&&(pathKey(d.path)===key||pathKey(d.path).startsWith(key+'/')));
+    const purge=tracked.length?await new Promise(resolve=>askDelete({file,docs:tracked,days:history.data.config.trashDays,resolve})):false;
+    if(purge===null)return {canceled:true};
+    if(!purge)for(const d of tracked) {
+      try {await historyCall('check',{id:d.id});}
+      catch(error) {return {ok:false,error:error.message};}
+    }
     const result = await api.fsDelete(file).catch(error => ({ok:false,error:error.message}));
+    if(result.ok&&tracked.length) await historyCall('trash',{path:file,purge}).then(historyChanged).catch(history.report);
     if (result.ok && affected.length) {
       // A slow directory deletion must not discard edits made while waiting.
       const {documents:current,activeTabId:active} = latest.current;
@@ -918,13 +955,6 @@ function App() {
     setActiveTabId(tabId);
   }, [openTabs]);
 
-  const updateContent = useCallback((value) => {
-    setWarning(null);
-    setDocuments((prev) =>
-      prev.map((t) => t.id === activeTabId ? { ...t, content: value, dirty: value !== t.savedContent } : t),
-    );
-  }, [activeTabId]);
-
   const activeTab = openTabs.find((t) => t.id === activeTabId) || null;
   const workspacePath = useMemo(() => {
     if (!activeTab) return;
@@ -936,7 +966,7 @@ function App() {
 
   const [saving,setSaving] = useState(false);
   const savingRef = useRef(false);
-  const saveOne = useCallback(async (tab,as = false) => {
+  const saveOne = useCallback(async (tab,as = false,notify=false,checkpoint=false) => {
     const {path,content,id,revision} = tab;
     try {
       const bytes = tab.bom + (tab.eol === '\n' ? content : content.replace(/\n/g,tab.eol));
@@ -944,11 +974,13 @@ function App() {
       let result = as ? await api.fsSaveAs(bytes,others) : await api.fsWriteFile(path,bytes,revision);
       if (result.conflict) {
         if (!window.confirm(t('“{name}”已被其他程序修改或删除。要用编辑器中的内容覆盖磁盘文件吗？',{name:tab.name}))) return false;
+        if(result.revision) await historyCall('check',{path,confirmed:true}).catch(e=>show(e.message,'error'));
         // Check the confirmed revision again, in case it changed during the prompt.
         result = await api.fsWriteFile(path,bytes,result.revision);
       }
       if (result.canceled) return false;
       if (!result.ok) throw Error(result.error || t('文件内容已变化，请重试'));
+      const recording=checkpoint||saved(tab,as?result.path:null,history.root(as?result.path:path),show);
       const name = as ? result.path.split(/[\\/]/).pop() : tab.name;
       setDocuments(prev => {
         const current = prev.find(t => t.id === id);
@@ -956,23 +988,36 @@ function App() {
         const target = as && prev.find(t => t.closed && pathKey(t.path) === pathKey(result.path));
         return prev.filter(t => t !== target).map(t => t.id !== id ? t : {
           ...t, path:as ? result.path : path, name, temporary:t.temporary || !!target,
-          revision:result.revision, savedContent:content, dirty:t.content !== content,
+          revision:result.revision, savedContent:content, dirty:t.content !== content, restoredFrom:undefined,
         });
       });
-      if (as) show(t('已另存为 {name}',{name}),'success');
+      const recorded=await recording;
+      if (recorded&&as) show(t('已另存为 {name}',{name}),'success');
+      if (recorded&&notify&&!as) show(t('已保存'),'success');
       return true;
     } catch (error) {
       show(t(as ? '另存为失败' : '保存失败') + ' · ' + error.message,'error');
       return false;
     }
-  },[show]);
+  },[show,workspaces]);
 
+  const history=useHistory({documents,activeTab,activeTabId,setActiveTabId,setDocuments,show,latest,editorRef,workspaces,openFile,saveOne,requestId,setOpening});
+  history.settings=()=>setPage('history');
+  history.recording=saving;
+  const onEdit=useTreeAction(history.onEdit);
+  const updateContent = useCallback((value) => {
+    const tab=latest.current.documents.find(t=>t.id===activeTabId&&!t.closed);
+    onEdit(tab,value);
+    setWarning(null);
+    setDocuments(prev=>prev.map(t=>t.id===activeTabId&&t.content!==value?
+      {...t,content:value,dirty:value!==t.savedContent}:t));
+  },[activeTabId,onEdit]);
   const saveCurrent = useCallback(async as => {
     if (!activeTab || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     try {
-      if (await saveOne(activeTab,as) && !as) show(t('已保存'),'success');
+      await saveOne(activeTab,as,true);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1038,7 +1083,7 @@ function App() {
 
   useEffect(() => {
     return api.onMenuAction(action => {
-      if (closeGuardOpen || exporting.current) return;
+      if (closeGuardOpen || exporting.current || document.querySelector('.backup-form[aria-busy=true]')) return;
       if (action !== 'guide' && document.querySelector('dialog[open]:not(.settings-dialog):not(.tour)')) return;
       if (['appearance','guide','about','tour'].includes(action)) {
         setSearchOpen(false);
@@ -1051,12 +1096,13 @@ function App() {
       }
     });
   }, [saveActive, saveAs, addWorkspace, chooseFiles, page, closeGuardOpen]);
-  const exportDocument = useCallback(async (format, editableMath = false) => {
-    if (!activeTab || exporting.current) return;
+  const exportDocument = useCallback(async (format, editableMath = false, historical) => {
+    const source=historical||activeTab;
+    if (!source || exporting.current) return;
     exporting.current = true;
     setWarning(null);
     clearToast();
-    const job = { format, name: activeTab.name };
+    const job = { format, name: source.name };
     setExportProgress({ ...job, stage: t('正在准备文档'), percent: 0 });
     let unsubscribe;
     try {
@@ -1064,10 +1110,11 @@ function App() {
         setExportProgress({ ...job, stage, percent });
       });
       const result = await api.exportDocument({
-        format, editableMath, workspacePath, sourcePath: activeTab.path, content: activeTab.content,
+        format, editableMath, workspacePath, sourcePath:source.path, content:source.content, archived:historical?.images,
       });
       if (result.canceled) return;
       if (result.missing?.length) {
+        if(historical) throw Error(t('图片无法加载，请删除或修复后重新导出。第 {line} 行',{line:result.missing[0].line}));
         pendingSelection.current = null;
         setViewMode('code');
         setWarning({tab:activeTab.id, images:result.missing, index:0});
@@ -1095,7 +1142,7 @@ function App() {
 
   useEffect(() => {
     const handler = (event) => {
-      if (exporting.current || event.isComposing || closeGuardOpen || document.querySelector('.kb-dialog')) return;
+      if (exporting.current || event.isComposing || closeGuardOpen || document.querySelector('.kb-dialog,.backup-form[aria-busy=true]')) return;
       if (event.key !== 'F1' && (insert || diagram || formula || document.querySelector('.tree-name-dialog'))) return;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -1106,6 +1153,16 @@ function App() {
         return;
       }
       if (page) return;
+      if(history.form||document.querySelector('.hist-modal[open]')) return;
+      if(mod&&event.altKey&&(key==='h'||key==='s')) {
+        event.preventDefault();history.open(activeTab?.path,key==='s');return;
+      }
+      if(history.visible&&!searchOpen&&(mod&&key==='f'||key==='escape')&&!event.target.closest('.ai-panel')) {
+        event.preventDefault();
+        if(key==='escape'&&!document.querySelector('.hist-tab .hmenu'))history.close();
+        if(key==='f')document.querySelector('.hist-version-query,.hist-find')?.focus();
+        return;
+      }
       if (mod && event.shiftKey && key === 'o') { event.preventDefault(); addWorkspace(); return; }
       if (mod && key === 'o') { event.preventDefault(); chooseFiles(); return; }
       if (mod && key === 's') { event.preventDefault(); event.shiftKey ? saveAs() : saveActive(); return; }
@@ -1126,13 +1183,17 @@ function App() {
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [saveActive, saveAs, run, insert, diagram, formula, page, closeGuardOpen, addWorkspace, chooseFiles]);
+  }, [saveActive, saveAs, run, insert, diagram, formula, page, closeGuardOpen, addWorkspace, chooseFiles,history]);
 
   const treeOpen = useTreeAction(openFile);
   const treeDelete = useTreeAction(onDeleted);
   const treeRemove = useTreeAction(id => closeTab(id,{removeFromList:true}));
   const treeRename = useTreeAction(onWorkspaceName);
   const treeMove = useTreeAction(onPathChange);
+  const openHistory = useTreeAction(history.open);
+  const toggleHistory=useTreeAction(history.toggle);
+  const excludeHistory=useTreeAction(history.exclude);
+  const treeHistory = useMemo(()=>({open:openHistory,find:history.find,toggle:toggleHistory,off:history.off,excluded:history.excluded,exclude:excludeHistory}),[openHistory,toggleHistory,excludeHistory,history.data]);
   const openLabel = t('打开文件') + (/Mac/.test(navigator.platform) ? ' (⌘O)' : ' (Ctrl+O)');
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -1155,6 +1216,8 @@ function App() {
         <button className="icon-btn" data-action="knowledge" title={t('知识库')} aria-label={t('知识库')} onClick={()=>setLibrary({})}>
           <LibraryBig size={16}/>
         </button>
+        <button className="icon-btn" data-action="history" title={t('历史版本')+' (Ctrl+Alt+H)'} aria-label={t('历史版本')}
+          onMouseDown={e=>e.preventDefault()} onClick={()=>history.open(activeTab?.path)}><History size={16}/></button>
         <button className="icon-btn" data-action="search" title={t('搜索')} onClick={() => setSearchOpen((v) => !v)}>
           <Search size={16} />
         </button>
@@ -1199,7 +1262,7 @@ function App() {
               style={{ width: window.__luluSidebarWidth || 280, flexShrink: 0 }}
               className="sidebar"
             >
-              <WorkspacePanel
+              <HistoryContext.Provider value={treeHistory}><WorkspacePanel
                 locale={prefs.locale}
                 workspaces={workspaces}
                 temporaryFiles={temporaryFiles}
@@ -1213,7 +1276,7 @@ function App() {
                 show={show}
                 folderTargets={folderTargets}
                 onLocated={onLocated}
-              />
+              /></HistoryContext.Provider>
             </div>
             <div
               className="sidebar-resizer"
@@ -1262,10 +1325,12 @@ function App() {
         )}
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: 'var(--panel)' }}>
-          {openTabs.length > 0 && (
-            <EditorTabs tabs={openTabs} activeId={activeTabId} onSelect={selectTab} onClose={closeTab} />
+          {history.files.length > 0 && (
+            <EditorTabs tabs={history.files} activeId={activeTabId} onSelect={id=>id===historyId?history.select():selectTab(id)} onClose={closeTab} />
           )}
 
+          {history.target&&<HistoryTab h={history} exportDocument={exportDocument} theme={prefs.theme}/>}
+          {!history.visible&&<>
           <div className="toolbar-row">
             <FormatToolbar key={activeTabId + viewMode} disabled={!activeTab} editor={editorRef} run={run} />
             <button className="icon-btn" data-action="mode" title={t('切换源码与可视化编辑')}
@@ -1318,14 +1383,17 @@ function App() {
 
           <div className="status-bar">
             <span>{activeTab ? activeTab.name : t('尚未打开文件')}</span>
+            {activeTab&&/\.(md|markdown|mdx)$/i.test(activeTab.path)&&<HistoryStatus h={history} tab={activeTab}/>}
             {activeTab && ai?.enabled && ai.profiles.find(p => p.id === ai.active)?.autoComplete &&
               <button className="ai-status" onClick={() => setPage('ai')} data-ai="auto-status">
                 <Sparkles size={12}/>{t('自动补全已开启')}
               </button>}
+            {activeTab&&<span>{t('{count} 字符',{count:activeTab.content.length.toLocaleString()})}</span>}
             <span>{activeTab ? (activeTab.dirty ? t('未保存的更改') : t('已保存')) : ''}</span>
           </div>
+          </>}
         </div>
-        <AIPanel config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
+        <AIPanel key={chatRevision} chatRef={chatRef} config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
           knowledgeRequest={knowledgeRequest} consumed={()=>setKnowledgeRequest(null)}
           openLibrary={()=>setLibrary({})} openSource={openSource}
           switchProfile={active => setAI(current => ({...current,active}))}
@@ -1333,7 +1401,34 @@ function App() {
       </div>
 
       {page === 'tour' && <Tour prefs={prefs} change={change} close={closePage}/>}
-      {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage}
+      {history.form&&<HistoryForm h={history}/>}
+      {deleteHistory&&<HistoryDelete request={deleteHistory} answer={purge=>{askDelete(null);deleteHistory.resolve(purge);}}/>}
+      {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage} openHistory={history.go} workspaces={workspaces}
+        historyData={history.data} backupInput={(kind,action)=>{
+          const extra={};
+          if(action==='export'&&(kind==='files'||kind==='all')) {
+            if(documents.some(d=>d.dirty))throw Error(t('请先保存所有已修改的文档'));
+            extra.temporary=temporaryFiles.map(tab=>({file:tab.path,closed:!!tab.closed,active:activeTabId===tab.id}));
+          }
+          if(kind==='all'||kind==='chats')extra.visible=chatRef.current?.();
+          return extra;
+        }} restored={async result=>{
+          if(result.prefs)change(result.prefs);
+          if(result.ai)setAI(result.ai);
+          if(result.turns!=null)refreshChats(n=>n+1);
+          if(result.files) {
+            const {mounted,loose}=result.files;
+            setWorkspaces(prev=>[...prev,...mounted]);setSidebarOpen(true);
+            const tabs=[];
+            for(const entry of loose) {
+              const path=entry.path,name=path.split(/[\\/]/).pop();
+              const file=!entry.closed&&await api.fsReadFile(path).catch(()=>null);
+              tabs.push(file?.ok?fileTab(path,name,file,true):closedTemporaryFile({path,name}));
+            }
+            if(tabs.length)restoreFiles(tabs,tabs[loose.findIndex(t=>t.active&&!t.closed)]||tabs.find(t=>!t.closed));
+          }
+          await history.refresh();
+        }}
         ai={ai} saveAI={config => {setAI(config); closePage(); show(t('已保存'),'success');}}/>}
 
       {library&&<KnowledgeDialog initial={library} workspaces={workspaces} close={()=>setLibrary(null)}
@@ -1353,7 +1448,9 @@ function App() {
         setFormula(null);
         if (next) editorRef.current?.replaceFormula(formula, next);
       }} />}
-      {diagram && <DiagramDialog node={diagram} ai={ai} onClose={code => {
+      {diagram && <DiagramDialog node={diagram} ai={ai} onClose={async code => {
+        const handle=editorRef.current;
+        if(code!==undefined&&(!await protect(activeTab,'diagram')||editorRef.current!==handle)) return;
         setDiagram(null);
         if (code !== undefined) editorRef.current?.replaceDiagram(diagram, code);
       }} />}
@@ -1380,7 +1477,7 @@ function App() {
               <button className="btn" disabled={saving} onClick={() => setCloseGuardOpen(null)}>
                 {t('取消')}
               </button>
-              <button className="btn" disabled={saving} onClick={() => api.isCloseAllowed(closeGuardOpen)}>
+              <button className="btn" disabled={saving} onClick={async () => {await Promise.all(dirtyTabs.map(history.dismiss));api.isCloseAllowed(closeGuardOpen);}}>
                 {t('放弃更改')}
               </button>
               <button className="btn primary" disabled={saving} onClick={saveAll}>

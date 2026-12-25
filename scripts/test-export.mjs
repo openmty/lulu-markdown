@@ -57,6 +57,7 @@ async function test() {
   ipcMain.handle('lulu:workspace-list', () => [{ rootPath: fixture, name: '示例' }]);
   (await load('file-tree.js')).registerFileTreeHandlers({ getWindow: () => win });
   (await load('ai.js')).registerAI({getWindow:() => win, renderer:path.join(renderer,'index.html')});
+  (await load('history.js')).registerHistory({getWindow:() => win, renderer:path.join(renderer,'index.html')});
   (await load('export.js')).registerExportHandlers({ getWindow: () => win });
   await win.loadFile(path.join(renderer, 'index.html'));
   await until('!!document.querySelector(".file-node")');

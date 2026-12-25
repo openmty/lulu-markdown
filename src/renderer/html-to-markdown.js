@@ -76,8 +76,14 @@ export function renderMarkdown(host, value, filePath = '', workspacePath) {
     const [start, end] = blocks[i].map;
     const next = blocks[i + 1]?.map[0] ?? lines.length;
     const raw = lines.slice(start, end).join('\n');
+    // Markdown allows a fence to run to EOF. Remember its delimiter so that
+    // adding a paragraph later cannot turn the new text into Mermaid source.
+    const marker = blocks[i].markup;
+    const missingFence = element.classList.contains('mermaid-diagram') &&
+      !lines[end - 1].match(/^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/)?.[1].startsWith(marker);
     original.set(element, {
       raw, canonical: blockText(element),
+      closeWith: missingFence ? marker : '',
       before: i ? '' : lines.slice(0, start).map(s => s + '\n').join(''),
       after: lines.slice(end, next).map(s => '\n' + s).join('') + (i + 1 < blocks.length ? '\n' : ''),
     });
@@ -244,8 +250,16 @@ function blockNodes(host) {
   return Array.from(host.childNodes).filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.data.trim()));
 }
 
+// Keep the empty paragraph available for selection at EOF, but omit its
+// Markdown separator until the user actually types below the diagram.
+export function isDiagramCaret(node) {
+  return node?.nodeName === 'P' && !node.nextSibling && node.previousSibling?.classList?.contains('mermaid-diagram')
+    && (!node.firstChild || (node.firstChild === node.lastChild && node.firstChild.nodeName === 'BR'));
+}
+
 export function serialize(host, visit, nodes = blockNodes(host), cache) {
   let offset = 0;
+  const last = nodes.length - (isDiagramCaret(nodes.at(-1)) ? 2 : 1);
   return nodes.map((node, index) => {
     const saved = original.get(node);
     let body = cache?.get(node);
@@ -254,7 +268,9 @@ export function serialize(host, visit, nodes = blockNodes(host), cache) {
       body = saved && saved.canonical === text ? saved.raw : text;
       cache?.set(node,body);
     }
-    const separator = index < nodes.length - 1 ? saved?.after || '\n\n' : saved?.after || '';
+    const separator = index < last && saved?.closeWith && body === saved.raw
+      ? '\n' + saved.closeWith + '\n\n'
+      : saved?.after || (index < last ? '\n\n' : '');
     const before = saved?.before || '';
     if (visit) {
       offset += before.replace(/\r\n?/g,'\n').length;

@@ -69,7 +69,7 @@ async function rasterize(uri) {
   return { src: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
 }
 
-export async function embedImages(tokens, root, dir, report, offset) {
+export async function embedImages(tokens, root, dir, report, offset, archived) {
   // Table cells inherit the row's map. A paragraph can contain several
   // images on different Markdown lines, even inside a list or blockquote.
   const images = [];
@@ -94,7 +94,11 @@ export async function embedImages(tokens, root, dir, report, offset) {
       const src = image.attrGet('src');
       if (!cache.has(src)) {
         try {
-          const uri = await localImage(src, root, dir);
+          let uri;
+          if(archived&&!/^data:image\//i.test(src)) {
+            uri=archived.find(i=>imageKey(i.src)===imageKey(src))?.url;
+            if(!uri?.startsWith('data:image/')) throw Error('找不到图片');
+          } else uri = await localImage(src, root, dir);
           const data = await bounded(win.webContents.executeJavaScript('(' + rasterize + ')(' + JSON.stringify(uri) + ')'));
           cache.set(src, data);
         } catch (error) {
@@ -113,4 +117,9 @@ export async function embedImages(tokens, root, dir, report, offset) {
     }
     return missing;
   } finally { if (!win.isDestroyed()) win.destroy(); }
+}
+
+function imageKey(src) {
+  try {src=decodeURIComponent(src);} catch {}
+  return src.replaceAll('\\','/').replaceAll('&amp;','&');
 }

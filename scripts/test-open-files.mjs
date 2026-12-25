@@ -165,7 +165,9 @@ async function test() {
   async function action(file,label) {
     await run('row('+JSON.stringify(path.basename(file))+').querySelector(".tree-dots").click()');
     await run('q(".tab-strip")?.dispatchEvent(new Event("scroll"));true');
-    await until('all(".temporary-files .node-menu-item").length===7');
+    await until('all(".temporary-files .node-menu-item").length===9');
+    assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==="排除此文件的版本记录")'));
+    assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==="启用版本管理")'));
     await run('all(".temporary-files .node-menu-item").find(el=>el.innerText.trim()==='+JSON.stringify(label)+').click()');
   }
   await action(first,'重命名');

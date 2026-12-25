@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.4.0](CHANGELOG.md) development preview** · Search a local knowledge base offline. Connect an existing chat model to ask questions across documents and follow citations to the original text. The download link points to the latest published release.
+**[v0.4.1](CHANGELOG.md) development preview** · Compare a snapshot with unsaved edits and bring back a paragraph or an earlier image. Move workspaces, settings, version histories, chats and knowledge indexes in one encrypted file. Downloads point to the latest published release.
 
 ## Explore the editor
 
@@ -62,6 +62,26 @@
     </td>
   </tr>
 </table>
+
+## Restore a paragraph without losing newer edits
+
+Click the clock or press **Ctrl+Alt+H** to enable history for one file. Name a milestone with **Ctrl+Alt+S**. Open **Compare**, select the changes you want to undo, and restore them into the editor. Review the result before saving. On macOS use ⌘ instead of Ctrl.
+
+<a href=".github/screenshots/en/history.png"><img src=".github/screenshots/en/history.png" alt="Named snapshots and a side-by-side comparison with the current Markdown" width="100%"></a>
+
+**Want to protect a whole project?** Under **Settings → Version history**, choose **Selected workspaces**, check the projects and save. **All documents** also covers temporary files. The first edit saves the original. Browsing alone creates no versions. History is opt-in by default and can be turned off globally. File exclusions take priority in every mode.
+
+<a href=".github/screenshots/en/history-scope.png"><img src=".github/screenshots/en/history-scope.png" alt="Four recording modes and workspace selection" width="78%"></a>
+
+**Which documents take up the most space?** In Settings, open version history and choose **Manage storage**. The meter breaks usage down by document history, images, drafts and trash. Shared images count once. The reclaimable column shows only data unique to that document. The default limit is 5 GB. This example uses a custom limit.
+
+<a href=".github/screenshots/en/history-storage.png"><img src=".github/screenshots/en/history-storage.png" alt="Storage meter, category breakdown and reclaimable space for each document" width="78%"></a>
+
+By default, repeated saves within a minute are grouped and unsaved changes get a draft every five minutes. Local images are stored by content. Remote images keep their URLs only. Local history and single-document ZIP files are unencrypted.
+
+**Moving to a new computer?** Save your work and choose **Settings → Backup → Export everything**. Transfer the encrypted `.lulu-all` file and keep the password separate. On the new computer, choose **Import everything**, enter the password and select a destination. Lulu MD restores files in a new folder and updates paths in version histories and knowledge bases. You can also export or import each of the five categories separately. [Migration guide in Chinese](docs/history-0.4.1.md#历史中心与迁移)
+
+<a href=".github/screenshots/en/backup.png"><img src=".github/screenshots/en/backup.png" alt="Full migration and separate backups for workspaces, settings, version histories, chats and knowledge indexes" width="78%"></a>
 
 ## Download and install
 
@@ -117,7 +137,7 @@ For a private deployment, choose **Settings → Network & privacy → Intranet**
 
 ### Development preview · AI assistant
 
-Run `dev-ai-0-4-0` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
+Run `dev-ai-0-4-1` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
 
 <img src=".github/screenshots/en/ai-review.png" width="100%" alt="Lulu MD showing two review suggestions beside a document about short links, with controls to locate, dismiss or accept each change">
 
@@ -143,6 +163,8 @@ npm run dev
 `npm run dev` bundles the editor and renderer with esbuild, then launches Electron. Run it again after making frontend changes. Use `npm start` to launch the previous build.
 
 ### Where to start in the code
+
+The [design index](docs/README.md) lists interactions, data boundaries and acceptance scenarios by version (in Chinese).
 
 Electron handles local files and React drives the UI. The visual editor renders Markdown with [markdown-it](src/renderer/html-to-markdown.js). Source mode uses CodeMirror 6.
 
@@ -172,6 +194,8 @@ npm run test:document-safety  # Unsaved changes, external edits and Save All
 npm run test:search           # Search scopes, content and navigation
 npm run test:ai               # Local fixtures, completion, review, documents, images and diagrams
 npm run test:knowledge        # Offline search, syncing, citations, batched analysis and network controls
+npm run test:history          # Version history, partial restore, images and the history center
+npm run test:backup           # Export, restore to a new profile and restart
 npm run test:performance      # Large document input latency and save integrity
 ```
 
@@ -192,7 +216,7 @@ npm run dist:mac -- --x64     # Intel Mac only
 npm run dist:mac -- --arm64   # Apple Silicon Mac only
 ```
 
-Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-0` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-1` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
 
 </details>
 

@@ -20,6 +20,9 @@ async function test() {
   const original = '\uFEFFFirst\r\nNext\r\n';
   await fs.writeFile(first,original);
   await fs.writeFile(other,'Other');
+  const diagram = path.join(dir,'diagram.md');
+  const diagramText = ['# 登录流程','','## 二级等保','','~~~mermaid','flowchart LR','A[登录] --> B[验证]','~~~'].join('\n');
+  await fs.writeFile(diagram,diagramText);
   const image=path.join(dir,'chart#1%20.png');
   await fs.copyFile(path.join(root,'build-output/renderer/icons/icon.png'),image);
   const picture = path.join(dir,'picture.md');
@@ -38,8 +41,8 @@ async function test() {
   await loaded;
   const run = code => win.webContents.executeJavaScript(code);
   const click = sel => run('q('+JSON.stringify(sel)+').click()');
-  async function until(code) {
-    for (let i=0;i<165;i++) {
+  async function until(code, attempts = 165) {
+    for (let i=0;i<attempts;i++) {
       if (await run(code)) return;
       await wait(30);
     }
@@ -57,6 +60,67 @@ async function test() {
   `);
   await until('!!item("first.md") && !!q(".tour-skip")');
   await click('.tour-skip');
+  await run('item("diagram.md").click()');
+  const ready = '!!q(".md-editable-host[aria-busy=false] .mermaid-diagram svg")';
+  const afterDiagram = '!!q(".md-editable-host .mermaid-diagram + p")?.contains(getSelection().anchorNode)';
+  await until(ready, 600);
+  const bounds = await run(`(() => {
+    const host = q('.md-editable-host').getBoundingClientRect();
+    const chart = q('.mermaid-diagram').getBoundingClientRect();
+    return {x:Math.round(host.left + host.width / 2), near:Math.ceil(chart.bottom + 2), far:Math.floor(host.bottom - 45)};
+  })()`);
+  assert.ok(bounds.far > bounds.near);
+  async function clickBelow(y) {
+    for (const type of ['mouseDown','mouseUp']) {
+      win.webContents.sendInputEvent({type,button:'left',clickCount:1,x:bounds.x,y});
+    }
+    await until(afterDiagram);
+    assert.equal(await run('!!q(".editor-tab.active .dirty")'),false);
+  }
+  async function closeDiagram() {
+    await click('.editor-tab.active .tab-close');
+    await until('!!q(".open-empty")');
+  }
+  for (const y of [bounds.far, bounds.near]) {
+    await run('getSelection().collapse(q(".md-editable-host h2"),0)');
+    await clickBelow(y);
+  }
+  await click('[data-action=mode]');
+  await until('!!q(".cm-content")');
+  assert.equal(await run('q(".cm-content").cmTile.root.view.state.doc.toString()'),diagramText);
+  assert.equal(await run('q(".cm-content").cmTile.root.view.state.selection.main.head'),diagramText.length);
+  await click('[data-action=mode]');
+  await until(ready);
+  await until(afterDiagram);
+  await win.webContents.insertText('图后新增正文');
+  await until('q(".mermaid-diagram + p")?.textContent === "图后新增正文" && !!q(".editor-tab.active .dirty")');
+  await click('[data-command=undo]');
+  await until(ready);
+  await until(afterDiagram);
+  assert.equal(await run('!!q(".editor-tab.active .dirty")'),false);
+  await click('[data-command=redo]');
+  await until('q(".mermaid-diagram + p")?.textContent === "图后新增正文"');
+  await click('[data-action=save]');
+  await until('!q(".editor-tab.active .dirty")');
+  assert.equal(await fs.readFile(diagram,'utf8'),diagramText+'\n\n图后新增正文');
+  await closeDiagram();
+  // Markdown accepts an unclosed fence at EOF. New prose must survive a reload.
+  const unclosed = '````mermaid\nflowchart LR\nA --> B\n';
+  await fs.writeFile(diagram,unclosed);
+  await run('item("diagram.md").click()');
+  await until(ready);
+  await clickBelow(bounds.far);
+  await win.webContents.insertText('正文');
+  await until('!!q(".editor-tab.active .dirty")');
+  await click('[data-action=save]');
+  await until('!q(".editor-tab.active .dirty")');
+  assert.equal(await fs.readFile(diagram,'utf8'),unclosed+'````\n\n正文');
+  await closeDiagram();
+  await run('item("diagram.md").click()');
+  await until(ready);
+  assert.equal(await run('q(".mermaid-diagram + p")?.textContent'),'正文');
+  await closeDiagram();
+  console.log('Clicking below a final Mermaid diagram, mode switch, undo/redo and save passed');
   await run('item("picture.md").click()');
   await until('!!q(".md-editable-host[aria-busy=false] img")');
   assert.ok(await run('q(".md-editable-host img").naturalWidth>0'),'special characters in the document path');

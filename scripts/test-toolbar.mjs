@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import electron from 'electron';
 import {registerAI} from '../src/main/ai.js';
+import {registerHistory} from '../src/main/history.js';
 
 const { app, BrowserWindow, ipcMain } = electron;
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -26,6 +27,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('lulu:workspace-list', () => [{ rootPath: dir, name: '测试' }]);
   registerAI({getWindow:() => win, renderer:path.join(renderer,'index.html')});
+  registerHistory({getWindow:() => win.isDestroyed()?null:win, renderer:path.join(renderer,'index.html')});
   ipcMain.handle('lulu:fs-list-dir', () => ({ok:true, files: ['test.md','empty.md','blocks.md'], directories: []}));
   const blocks = ['# 开发笔记', '', '```javascript', 'const message = "Hello";', 'console.log(message);', '```',
     '', '| 语言 | 版本 |', '| :--- | ---: |', '| Rust | 1 |', '| Java | 21 |'].join('\n');
@@ -44,6 +46,7 @@ app.whenReady().then(async () => {
     saved = undefined;
     await run('q("[data-action=save]").click()');
     for (let i=0; i<50 && saved === undefined; i++) await wait(10);
+    await until('!!q("[data-action=save]:enabled")');
     return saved;
   }
   await win.loadFile(path.join(renderer, 'index.html'));
@@ -137,7 +140,7 @@ app.whenReady().then(async () => {
   await run('clickTool("bold")');
   assert.equal(await save(), sample);
   await run('document.querySelectorAll(".file-node")[1].click()');
-  await until('q(".editor-tab.active").innerText.includes("empty.md") && !q(".cm-content").textContent');
+  await until('q(".editor-tab.active")?.innerText.includes("empty.md") && q(".cm-content")?.textContent===""');
   await run('clickTool("quote")');
   assert.equal(await save(), '> ');
   await run('clickTool("quote")');

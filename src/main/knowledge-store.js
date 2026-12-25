@@ -67,11 +67,12 @@ export class KnowledgeStore {
     this.transaction(()=>{
       if (id) {
         const prior=this.library(id);
-        if (prior.sources.some(src=>!sources.includes(src))||prior.exclude!==exclude) {
+        if (prior.detached||prior.sources.some(src=>!sources.includes(src))||prior.exclude!==exclude) {
           this.db.prepare('DELETE FROM members WHERE library=?').run(id);
           this.purge();
         }
         this.db.prepare('UPDATE libraries SET spec=? WHERE id=?').run(JSON.stringify(spec),id);
+        if(prior.detached)this.db.prepare('UPDATE libraries SET paused=0 WHERE id=?').run(id);
       } else this.db.prepare('INSERT INTO libraries(id,spec) VALUES(?,?)').run(uid,JSON.stringify(spec));
     });
     return uid;
@@ -217,6 +218,7 @@ export class KnowledgeStore {
   }
   async verify(ids,file,rev) {
     const detail=this.detail({ids,file});
+    if(file.startsWith('lulu-index://')&&(!rev||rev===detail.rev))return;
     if ((rev && rev!==detail.rev) || key(fs.realpathSync(file))!==key(file) ||
         fs.statSync(file).size>16*1024*1024 || (await readDocument(file)).revision!==detail.rev ||
         this.detail({ids,file}).rev!==detail.rev)

@@ -161,6 +161,8 @@ async function test() {
   await fill('action','review');
   await fill('input','演示审阅进度');
   await ai('send');
+  await until('!!q("[data-chat=decline]")');
+  await click('[data-chat=decline]');
   await until('!!q(".ai-activity[data-phase=waiting]")');
   for (let i=0;!reviewResponse && i<100;i++) await wait(20);
   assert.ok(reviewResponse);
@@ -283,6 +285,7 @@ async function test() {
   const transcript = path.join(dir,'chat.md');
   dialog.showSaveDialog = async () => ({filePath:transcript,canceled:false});
   await ai('export');
+  await click('.chat-sheet .primary');
   await wait(250);
   assert.ok((await fs.readFile(transcript,'utf8')).includes('再解释一下'));
   assert.ok(!(await fs.readFile(transcript,'utf8')).includes(thought));
@@ -455,17 +458,78 @@ async function test() {
   assert.ok(!calls.some(c => c.path === '/do-not-load'));
   const local = await fs.readFile(path.join(dir,'ai.json'),'utf8');
   assert.ok(!local.includes('私有回答') && !local.includes('单独的历史消息'));
-  assert.ok(JSON.parse(local).profiles[0].history);
-  const history = await run('lulu.ai("history",{profileId:field("switch").value})');
-  assert.ok(history.ok && !JSON.stringify(history).includes(thought));
+  const history = await run('lulu.ai("library")');
+  assert.ok(history.ok&&history.all.some(s=>s.turns?.some(m=>m.answer.includes('私有回答')))&&!JSON.stringify(history).includes(thought));
   await fill('switch',data.profiles[1].id);
-  await until('!field("switch").disabled && !q(".ai-reply")');
-  await fill('switch',data.profiles[0].id);
+  await until('!!q("[data-chat=continue]")');
+  await click('[data-chat=continue]');
   await until('!!q(".ai-reply strong") && !field("switch").disabled');
-  assert.equal(await run('!!field("insert") || !!field("replace")'),false);
+  await fill('switch',data.profiles[0].id);
+  await click('[data-chat=continue]');
   await ai('new');
   await until('!field("switch").disabled && !q(".ai-reply")');
-  assert.ok(!JSON.parse(await fs.readFile(path.join(dir,'ai.json'),'utf8')).profiles[0].history);
+  assert.ok((await run('lulu.ai("library")')).all.some(s=>s.turns?.some(m=>m.answer.includes('私有回答'))));
+  const chatClick=key=>click('[data-chat='+key+']');
+  const setChat=(key,value)=>run('fill(q("[data-chat='+key+']"),'+JSON.stringify(value)+')');
+  const ask=async(n,question)=>{
+    reply='第'+n+'轮验证';
+    await fill('input',question);
+    await until('!field("send").disabled');
+    await ai('send');
+    await until('document.querySelectorAll(".ai-turn").length==='+n+'&&!field("switch").disabled');
+    return calls.at(-1).body.messages;
+  };
+  for(let i=1;i<=12;i++) {
+    const msg=await ask(i,'验证上下文 '+i);
+    assert.equal(msg.length,2+2*Math.min(i-1,6));
+  }
+  const changeRounds=async n=>{
+    await chatClick('menu');
+    await setChat('local-rounds',String(n));
+    await click('.chat-sheet .chat-subhead button');
+  };
+  await changeRounds(0);
+  const empty=await ask(13,'不要带入历史');
+  assert.equal(empty.length,2);
+  assert.ok(!JSON.stringify(empty).includes('验证上下文'));
+  await changeRounds(10);
+  assert.equal((await ask(14,'带入历史')).length,22);
+  await chatClick('remember');
+  await until('!!q("[data-chat=memory-text]")');
+  await setChat('memory-text','偏好标记-876');
+  await setChat('memory-scope','global');
+  await chatClick('save-memory');
+  await until('!!q(".memory-card")');
+  await click('.settings-dialog header button');
+  assert.ok((await ask(15,'测试偏好'))[0].content.includes('偏好标记-876'));
+  for(const [ext,magic] of [['pdf','%PDF'],['docx','PK']]) {
+    const file=path.join(dir,'history.'+ext);
+    dialog.showSaveDialog=async()=>({filePath:file,canceled:false});
+    await ai('export');
+    await run('fill(q(".chat-sheet select"),"'+ext+'")');
+    await click('.chat-sheet .primary');
+    await until('!q(".chat-sheet")');
+    assert.equal((await fs.readFile(file)).subarray(0,magic.length).toString(),magic);
+  }
+  await chatClick('branch');
+  await until('document.querySelectorAll(".ai-turn").length===1');
+  await chatClick('types');
+  await chatClick('new-private');
+  assert.ok(!JSON.stringify(await ask(1,'这是一条临时消息')).includes('偏好标记-876'));
+  const vault=(await run('lulu.ai("library")')).all;
+  assert.ok(!JSON.stringify(vault).includes('这是一条临时消息'));
+  assert.ok(vault.some(s=>s.turns?.length===15));
+  await chatClick('history');
+  await chatClick('center');
+  await until('!!q(".chat-center")');
+  await setChat('search','验证上下文 11');
+  await until('!!q(".chat-center mark")');
+  await shot('chat-manager');
+  await click('.chat-center .chat-select');
+  await until('!!q(".ai-panel.expanded")&&document.querySelectorAll(".ai-turn").length===15');
+  await chatClick('expand');
+  await until('!!q(".ai-panel:not(.expanded)")');
+  await ai('new');
   await click('[data-action=settings]');
   await until('!!q(".locale-picker select")');
   await click('[data-theme-id=nord]');
@@ -476,15 +540,22 @@ async function test() {
   await shot('settings-en');
   assert.equal(await run('q(".settings-content").scrollWidth>q(".settings-content").clientWidth+1'),false);
   assert.equal(await run('/\\p{Script=Han}/u.test(q(".ai-settings").innerText.replace("校对",""))'),false);
+  await chatClick('config-context');
+  await setChat('rounds','17');
+  await chatClick('config-chat');
+  await setChat('follow','stay');
+  await chatClick('config-model');
   await ai('remember');
   await ai('save');
   await until('!q(".settings-dialog")');
+  assert.equal((await config()).options.rounds,17);
+  assert.equal((await config()).options.follow,'stay');
   await shot('nord');
   assert.equal(await run('document.documentElement.scrollWidth>innerWidth || q(".ai-panel").scrollWidth>q(".ai-panel").clientWidth+1'),false);
   assert.equal(await fs.readFile(path.join(notes,'发布计划.md'),'utf8'),sample);
   console.log('AI settings, credentials, protocols, completion, review, attachments, vision, templates, usage, undo, privacy, stop and Mermaid passed.');
 }
-const timeout = setTimeout(() => {console.error('AI test timed out');app.exit(1);},90000);
+const timeout = setTimeout(() => {console.error('AI test timed out');app.exit(1);},140000);
 test().finally(() => {
   clearTimeout(timeout);
   server.closeAllConnections();

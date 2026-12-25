@@ -116,7 +116,7 @@ async function runTest() {
       body:section.textContent,
     }))`);
     const column=Object.keys(titles).indexOf(id)-1;
-    for (const key of ['临时文件','工作区','搜索','保存与冲突处理','保存与导出','AI 助手','知识库','历史版本','备份','快捷键']) {
+    for (const key of ['临时文件','工作区','搜索','保存与冲突处理','保存与导出','AI 助手','对话历史','知识库','历史版本','备份','快捷键']) {
       const label=column<0 ? key : messages[key][column];
       assert.ok(guide.some(section=>section.title===label),id+' '+label);
     }
@@ -124,6 +124,18 @@ async function runTest() {
     if (id==='en') assert.doesNotMatch(guide.map(s=>s.body).join(''),/\p{Script=Han}/u);
     await run('all(".manual details").forEach(el=>el.open=true)');
     assert.ok(await run('q(".settings-content").scrollWidth <= q(".settings-content").clientWidth + 1'),id);
+    for(const page of ['memory','ai']) {
+      await click('[data-page='+page+']');
+      await until('!!q(".ai-settings")');
+      if(page==='ai') {
+        for(const panel of ['chat','context','model']) {
+          await click('[data-chat=config-'+panel+']');
+          assert.ok(await run('q(".settings-content").scrollWidth<=q(".settings-content").clientWidth+1'),id+panel);
+          if(id==='en')assert.doesNotMatch(await run('q(".ai-settings").innerText'),/\p{Script=Han}/u);
+        }
+      }
+      if(id==='en')assert.doesNotMatch(await run('q(".ai-settings").innerText'),/\p{Script=Han}/u);
+    }
     await click('[data-page=backup]');
     await until('all(".backup-list button[data-backup]").length===12');
     assert.ok(await run('q(".settings-content").scrollWidth <= q(".settings-content").clientWidth + 1'),id);

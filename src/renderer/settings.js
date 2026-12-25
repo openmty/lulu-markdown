@@ -1,5 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, ChevronLeft } from 'lucide-react';
+import {MemorySettings} from './conversation-settings.js';
+import {Brain} from 'lucide-react';
 import { AISettings } from './ai-settings.js';
 import { NetworkSettings } from './knowledge.js';
 import { ShieldCheck } from 'lucide-react';
@@ -12,7 +14,7 @@ import { t, locales } from '../shared/i18n.js';
 import { themes } from './preferences.js';
 
 const pages = {
-  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], network:['网络与隐私',ShieldCheck], history:['历史版本',History],
+  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], memory:['AI 记忆',Brain], network:['网络与隐私',ShieldCheck], history:['历史版本',History],
   backup:['备份',HardDriveDownload], guide:['使用手册', BookOpen], about:['关于', Info],
 };
 
@@ -24,7 +26,7 @@ const tips = {
   mode: '在正文中直接编辑，或点击右侧按钮切换到 Markdown 源码。切换时会同步选区。',
   export: '保存源文件，或导出 PDF 和 DOCX。点击 DOCX 旁的箭头选择公式格式。',
   settings: '点击齿轮切换语言和皮肤，或在「备份」中一键迁移全部数据。按 F1 可随时打开使用手册。',
-  ai:'在设置中启用 AI 助手。选中文字润色，或打开侧栏审阅全文、引用文档和识别图片。写入前可预览。',
+  ai:'启用 AI 后可审阅、润色和识别图片。点侧栏时钟找回对话，点输入框下方的用量检查本次上下文。',
 };
 
 const steps = [
@@ -100,13 +102,17 @@ function Manual() {
       '如果旧版 WPS 看不到可编辑公式，请选择“公式转高清图片（默认）”重新导出。图片形式的公式无法直接编辑。'],
     ['AI 助手',tips.ai,
       '选择 Ollama 或 OpenAI 兼容接口，填写地址与模型后保存。获取模型和测试连接会访问该服务。',
-      '选区和全文包含未保存的修改。对话会附带最近 6 轮问答，新建对话可清除上下文。',
+      '选区和全文包含未保存的修改。上下文默认最多带 6 轮，可在设置、模型或会话菜单改为 0 至 100 轮。0 轮仍可使用已授权的记忆。',
       '按 Alt + 反斜杠请求补全，Tab 采纳，Esc 取消。自动补全默认关闭，开启后会在停笔时发送光标前后片段。',
       '全文审阅可逐条定位、采纳或忽略。智能排版支持选区或全文。选择文档模板后，可补充要求再生成草稿。',
       '模型返回的思考内容可展开查看，正文开始后自动收起。长文档可在 AI 设置中调整首次响应和输出中断的超时时间。',
       '用 @ 引用文档或粘贴图片。视觉模型可提取文字、表格、公式和 Mermaid。附件仅发送一次，后续对话可能引用回复中的内容。',
       '填写模型输入和输出单价可估算费用。未返回用量时按文字估算，不含图片。请以服务商账单为准。',
       '生成后可比较差异、替换原文或插入下方。修改后可撤销。双击图表可用 AI 修改草稿，点击应用修改后写回。'],
+    ['对话历史','首次发送可选择加密保存完整问答。关闭后保留已有记录。加号旁可新建临时对话，临时对话不保存、不读取记忆。',
+      '从时钟进入对话管理中心，按关键词定位消息，或批量归档、导出和恢复。分支只复制所选轮及之前的问答。',
+      '在设置中管理 AI 记忆。默认仅手动保存，可限制文档、工作区、会话和模型。导入的记忆需编辑确认后启用。',
+      '上下文超出预算可压缩为摘要。AI 压缩和智能标题可能计费。切换服务前请核对地址与问答范围。'],
     ['知识库','添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。',
       '点击顶部书架图标新建知识库，选择工作区、目录或文件。保存后自动更新本地索引。暂停后可继续，删除知识库不会删除文件。',
       '在 AI 助手选择知识库和检索范围。普通问答发送检索片段，深度分析分批发送所选文档。点击回答中的编号查看原文。',
@@ -174,6 +180,7 @@ export function SettingsDialog({page, setPage, close, ...props}) {
           {page === 'backup' && <BackupSettings prefs={props.prefs} data={props.historyData} restored={props.restored} backupInput={props.backupInput}
             busy={busy} setBusy={setBusy} openHistory={id=>{close();props.openHistory(id);}}/>}
           {page === 'history' && <HistorySettings workspaces={props.workspaces} open={id=>{close();props.openHistory(id);}}/>}
+          {page==='memory'&&props.ai&&<MemorySettings c={props.c}/>}
           {page === 'ai' && <AISettings key={!!props.ai} config={props.ai} onSave={props.saveAI}/>}
           {page === 'guide' && <Manual/>}
           {page === 'about' && <div className="about-app">

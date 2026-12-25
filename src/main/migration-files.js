@@ -174,9 +174,14 @@ export function extractFiles(reader,root) {
     validate(known.get(rel)===false&&markdown.test(rel));
     return {path:resolve(rel),closed:!!closed,active:!!active};
   });
+  return {map:fileMapper(meta,root,known),mounted,loose,root,files:count};
+}
+
+export function fileMapper(meta,root,known) {
+  const resolve=rel=>path.join(root,...parts(rel));
   const normalize=p=>meta.windows?slash(p).toLowerCase():slash(p);
   const mappings=meta.mappings.map(({from,rel,folder})=>{
-    validate(absolute(from)&&known.get(rel)===!!folder);
+    validate(absolute(from)&&(!known||known.get(rel)===!!folder));
     return {src:normalize(from),rel,folder};
   }).sort((a,b)=>b.src.length-a.src.length);
   function map(p,required=false) {
@@ -189,5 +194,5 @@ export function extractFiles(reader,root) {
     if(required&&!known.has(rel))return;
     return resolve(rel);
   }
-  return {map,mounted,loose,root,files:count};
+  return map;
 }

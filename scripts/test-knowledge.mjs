@@ -36,7 +36,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const endpoint='http://127.0.0.1:'+server.address().port;
-await fs.writeFile(path.join(dir,'ai.json'),JSON.stringify({enabled:true,active:'local',prompts:[],profiles:[
+await fs.writeFile(path.join(dir,'ai.json'),JSON.stringify({enabled:true,consent:true,active:'local',prompts:[],profiles:[
   {id:'local',kind:'compatible',model:'local-demo',endpoint}]}));
 
 async function test() {

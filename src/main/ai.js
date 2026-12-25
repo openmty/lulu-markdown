@@ -7,9 +7,11 @@ import {replaceFile} from './document-io.js';
 import {t} from '../shared/i18n.js';
 import {AIError, endpointFor, requestAI} from './ai-client.js';
 import {aiTimeouts,minAISeconds,maxAISeconds} from '../shared/ai-timeouts.js';
+import {ConversationStore,legacySessions} from './conversation-store.js';
+import {options,contextDefaults,chatDefaults,persisted} from '../shared/conversations.js';
 
 const {app, ipcMain, safeStorage} = electron;
-const defaults = {enabled:false, remember:false, active:'', profiles:[], prompts:[]};
+const defaults = {enabled:false, remember:false, consent:false, options:chatDefaults, active:'', profiles:[], prompts:[]};
 
 function check(condition, message = '请检查 AI 设置') {
   if (!condition) throw new AIError(message);
@@ -72,6 +74,7 @@ async function buildConfig(input, previous) {
   const remember = input.remember === true;
   for (const item of input.profiles) {
     const profile = await profileFor(item,previous,true);
+    if(item.context)profile.context=options(item.context,contextDefaults);
     profile.autoComplete = item.autoComplete === true;
     for (const key of ['inputPrice','outputPrice']) {
       if (item[key] == null || item[key] === '') continue;
@@ -81,12 +84,6 @@ async function buildConfig(input, previous) {
     }
     check(profile.model, '请填写模型名称');
     check(!profiles.some(p => p.id === profile.id));
-    const prior = previous.profiles.find(p => p.id === profile.id);
-    if ((remember||prior?.imported) && prior?.history && prior.endpoint === profile.endpoint &&
-        prior.model === profile.model && prior.kind === profile.kind && (prior.imported||prior.secret === profile.secret)) {
-      profile.history = prior.history;
-      if(prior.imported)profile.imported=true;
-    }
     profiles.push(profile);
   }
   const enabled = input.enabled === true;
@@ -94,65 +91,49 @@ async function buildConfig(input, previous) {
   check(!enabled || active, '请先配置模型');
   check(Array.isArray(input.prompts) && input.prompts.length <= 50);
   const prompts = input.prompts.map(p => ({name:string(p.name,60),text:string(p.text,4000)}));
-  return {enabled, remember, active, profiles, prompts};
+  const consent=remember||input.consent===true||input.consent==null&&Object.hasOwn(input,'remember');
+  return {enabled, remember, consent, options:options(input.options),active, profiles, prompts};
 }
 
-// Persist only the user-visible conversation, never selection/document snapshots,
-// target offsets or paths. Bind encrypted history to the originating profile.
-function historyFor(profile, turns, imported=false) {
+// v0.4.1 kept a small encrypted history per profile. Only read this field
+// during migration, and discard it after the new vault transaction commits.
+async function historyFor(profile) {
   const identity = JSON.stringify([profile.id,profile.endpoint,profile.kind,profile.model]);
   return secure(async () => {
-    if (!turns) {
-      const {result} = await safeStorage.decryptStringAsync(Buffer.from(profile.history,'base64'));
-      const data = JSON.parse(result);
-      check(data.identity === identity);
-      return data.turns;
-    }
-    const messages = (imported?turns:turns.slice(-6)).map(({question,answer,isolated,archived}) => ({
-      question:string(question,200000,true),answer:string(answer,1000000,true),...(isolated&&{isolated:true}),
-      ...(imported&&archived&&{archived:true}),
-    }));
-    const data = JSON.stringify({identity,turns:messages});
-    return (await safeStorage.encryptStringAsync(data)).toString('base64');
+    const {result} = await safeStorage.decryptStringAsync(Buffer.from(profile.history,'base64'));
+    const data = JSON.parse(result);
+    check(data.identity === identity && Array.isArray(data.turns));
+    return data.turns;
   });
 }
 
 const sameModel=(p,other)=>p.endpoint===other.endpoint&&p.kind===other.kind&&p.model===other.model;
-async function chatsFor(current,visible) {
+async function chatsFor(current) {
   const groups=[];
   for(const {id,kind,model,endpoint,history} of current.profiles) {
     const p={id,kind,model,endpoint};
-    const turns=visible?.id===id&&visible.turns.length?visible.turns:
+    const turns=
       history?await historyFor({...p,history}):[];
     if(turns.length)groups.push({...p,turns:turns.map(({question,answer,isolated})=>({question,answer,isolated}))});
   }
   return groups;
 }
-async function mergeChats(next,groups,allowNew) {
-  for(const item of groups) {
-    check(Array.isArray(item.turns)&&item.turns.length);
-    let profile=next.profiles.find(p=>p.id===item.id&&sameModel(p,item));
-    if(!profile&&allowNew)profile=next.profiles.find(p=>sameModel(p,item));
-    if(!profile&&allowNew) {
-      check(next.profiles.length<20);
-      profile=fields(item,true);
-      check(profile.model);
+function addMissingProfiles(next,rows) {
+  for(const item of rows) {
+    if(!item.turns||!item.model||!item.endpoint||!item.kind||!item.profileId)continue;
+    let profile=next.profiles.find(p=>sameModel(p,item));
+    if(!profile&&next.profiles.length<20) {
+      profile=fields({...item,id:item.profileId},true);
       if(next.profiles.some(p=>p.id===profile.id))profile.id=randomUUID();
       next.profiles.push(profile);
       next.active||=profile.id;
     }
-    check(profile);
-    const old=profile.history?await historyFor(profile):[];
-    const key=t=>JSON.stringify([t.question,t.answer]);
-    const known=new Set(old.map(key));
-    const turns=[...old,...item.turns.filter(t=>!known.has(key(t))).map(t=>({...t,archived:true,isolated:true}))];
-    profile.history=await historyFor(profile,turns,true);
-    profile.imported=true;
+    if(profile)item.profileId=profile.id;
   }
 }
 
 function conversation(input) {
-  check(Array.isArray(input) && input.length > 0 && input.length <= 24);
+  check(Array.isArray(input) && input.length > 0 && input.length <= 202);
   let length = 0;
   return input.map(({role,content,images},i) => {
     check(['system','user','assistant'].includes(role) && typeof content === 'string');
@@ -173,15 +154,31 @@ export function registerAI({getWindow, renderer}) {
   const trusted = event => event.sender === getWindow()?.webContents &&
     event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(renderer).href;
   let config, running, saving = false;
+  const library=new ConversationStore(app.getPath('userData'),{
+    encrypt:plain=>secure(()=>safeStorage.encryptStringAsync(plain)),
+    decrypt:buffer=>secure(async()=>(await safeStorage.decryptStringAsync(buffer)).result),
+  });
+  let initializing;
   async function load() {
     if (!config) {
+      if(initializing)return initializing;
+      initializing=(async()=>{
       try {
         const data = JSON.parse(await fs.readFile(file,'utf8'));
-        config = await buildConfig(data,data);
+        const previous=await buildConfig(data,data);
+        const groups=await chatsFor(data);
+        if(groups.length) {
+          await library.merge(legacySessions(groups),previous.options.quota,null,true);
+          await replaceFile(file,Buffer.from(JSON.stringify(previous)));
+        }
+        config=previous;
       } catch (error) {
         if (error.code !== 'ENOENT') throw new AIError('请检查 AI 设置');
         config = defaults;
       }
+      return config;
+      })().finally(()=>{initializing=null;});
+      return initializing;
     }
     return config;
   }
@@ -193,29 +190,17 @@ export function registerAI({getWindow, renderer}) {
     try {
       const current = await load();
       if (action === 'read') return {ok:true,config:publicConfig(current)};
+      if(action==='library')return {ok:true,...await library.list(current.options)};
+      if(action==='updateLibrary') {
+        check(!saving,'请先停止当前请求');
+        return {ok:true,sizes:await library.update(input,current)};
+      }
       // Typing suggestions have lower priority than all foreground actions.
-      if (running?.completion) {
+      if (running?.completion||running?.background&&action!=='aux') {
         running.controller.abort();
         running = undefined;
       }
       check(!saving && !running, '请先停止当前请求');
-      if (action === 'history' || action === 'remember') {
-        const profile = current.profiles.find(p => p.id === input.profileId);
-        check(profile);
-        if(action==='history'&&!profile.history)return {ok:true,turns:[]};
-        check(current.remember || profile.imported || action==='remember'&&Array.isArray(input.turns)&&!input.turns.length);
-        if (action === 'history') return {ok:true,turns:profile.history ? await historyFor(profile) : []};
-        check(Array.isArray(input.turns));
-        saving = true;
-        try {
-          const kept=input.turns.filter((turn,i)=>turn.archived||i>=input.turns.length-6);
-          const history = kept.length ? await historyFor(profile,kept,profile.imported) : undefined;
-          const next = {...current, profiles:current.profiles.map(p => p === profile ? {...p,history,imported:history&&p.imported} : p)};
-          await replaceFile(file,Buffer.from(JSON.stringify(next)));
-          config = next;
-          return {ok:true};
-        } finally { saving = false; }
-      }
       if (action === 'save') {
         saving = true;
         try {
@@ -225,9 +210,9 @@ export function registerAI({getWindow, renderer}) {
           return {ok:true,config:publicConfig(next)};
         } finally { saving = false; }
       }
-      check(['models','test','chat','complete'].includes(action));
+      check(['models','test','chat','complete','aux'].includes(action));
       const completion = action === 'complete';
-      const chat = action === 'chat' || completion;
+      const chat = action === 'chat' || completion||action==='aux';
       const item = chat ? current.profiles.find(p => p.id === input.profileId) : input.profile;
       check(item && (!chat || current.enabled), '请先配置模型');
       if (completion && !input.manual) check(item.autoComplete);
@@ -235,7 +220,7 @@ export function registerAI({getWindow, renderer}) {
       const controller = new AbortController();
       const stop = () => controller.abort();
       const sender = event.sender;
-      running = {id,controller,completion};
+      running = {id,controller,completion,background:action==='aux'};
       sender.once('destroyed',stop);
       sender.once('did-start-navigation',stop);
       try {
@@ -246,7 +231,7 @@ export function registerAI({getWindow, renderer}) {
         // Streaming IPC is for display. The invoke reply carries the authoritative
         // result even if Chromium hasn't delivered the last streaming event yet.
         let answer = '', thought = '', omitted = false;
-        const result = await requestAI(profile,action,messages,controller.signal,(text,part) => {
+        const result = await requestAI(profile,action==='aux'?'chat':action,messages,controller.signal,(text,part) => {
           if (!chat || controller.signal.aborted || sender.isDestroyed()) return;
           if (part === 'answer') answer += text;
           if (completion) return;
@@ -267,13 +252,14 @@ export function registerAI({getWindow, renderer}) {
         sender.removeListener('did-start-navigation',stop);
       }
     } catch (error) {
-      return {ok:false,error:error instanceof AIError ? t(error.message,error.params) : t('请检查 AI 设置')};
+      return {ok:false,error:error instanceof AIError ? t(error.message,error.params) : t(error.message==='对话空间不足，请清理或提高上限'?error.message:'请检查 AI 设置')};
     }
   });
 
   // Only the main process can use this interface. Unwrapped keys are never
   // sent to the renderer or written to an unencrypted staging file.
   return {
+    library,
     async snapshot() {
       const saved=await load();
       const profiles=[];
@@ -287,7 +273,13 @@ export function registerAI({getWindow, renderer}) {
     async chats(visible) {
       const current=await load();
       check(!saving&&!running&&!visible?.busy,'请先停止当前请求');
-      return chatsFor(current,visible);
+      const {all}=await library.list(current.options);
+      const records=new Map(all.map(r=>[r.id,r]));
+      for(const row of visible?.rows||[]) {
+        if(['document','workspace','free'].includes(row.type)&&row.turns?.length)
+          records.set(row.id,persisted(row,current.options.keepThinking));
+      }
+      return [...records.values()];
     },
     async restore(input,commit,chats,visible) {
       const current=await load();
@@ -298,31 +290,13 @@ export function registerAI({getWindow, renderer}) {
         // conversation data or an implicit fallback to a local key.
         const profiles=input?.profiles.map(({id,endpoint})=>({id,endpoint}));
         const next=input?await buildConfig(input,{profiles}):structuredClone(current);
-        // A settings restore on the same machine may keep a conversation
-        // only if the profile and credential are still the same.
-        if(input&&!chats)for(const p of next.profiles) {
-          const old=current.profiles.find(item=>item.id===p.id&&item.endpoint===p.endpoint&&
-            item.model===p.model&&item.kind===p.kind);
-          if(!old?.history||!next.remember&&!old.imported)continue;
-          const {key}=await profileFor(old,current,false);
-          if(key===(input.profiles.find(item=>item.id===p.id)?.key??'')) {
-            p.history=old.history;
-            if(old.imported)p.imported=true;
-          }
-        }
-        if(chats) {
-          // Preserve destination conversations before the panel reloads, even
-          // when the source and destination use different IDs for one model.
-          if(input)await mergeChats(next,await chatsFor(current,visible),true);
-          else if(visible?.turns.length) {
-            const profile=current.profiles.find(p=>p.id===visible.id);
-            check(profile);
-            await mergeChats(next,[{...profile,turns:visible.turns}],false);
-          }
-          await mergeChats(next,chats,!input);
-        }
+        const rows=chats?[...legacySessions(chats),...chats.records]:[];
+        if(chats&&!input)addMissingProfiles(next,rows);
         await replaceFile(file,Buffer.from(JSON.stringify(next)));
-        try {await commit();}
+        try {
+          if(chats)await library.merge(rows,next.options.quota,commit,false,chats.mapPath);
+          else await commit();
+        }
         catch(e) {await replaceFile(file,Buffer.from(JSON.stringify(current)));throw e;}
         config=next;
         return publicConfig(next);

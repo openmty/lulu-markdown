@@ -165,7 +165,8 @@ async function test() {
   async function action(file,label) {
     await run('row('+JSON.stringify(path.basename(file))+').querySelector(".tree-dots").click()');
     await run('q(".tab-strip")?.dispatchEvent(new Event("scroll"));true');
-    await until('all(".temporary-files .node-menu-item").length===9');
+    await until('all(".temporary-files .node-menu-item").length===12');
+    for(const item of ['新建关联对话','查看关联对话','AI 记忆'])assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==='+JSON.stringify(item)+')'));
     assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==="排除此文件的版本记录")'));
     assert.ok(await run('all(".temporary-files .node-menu-item").some(el=>el.innerText.trim()==="启用版本管理")'));
     await run('all(".temporary-files .node-menu-item").find(el=>el.innerText.trim()==='+JSON.stringify(label)+').click()');

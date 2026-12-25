@@ -71,7 +71,7 @@ export function useAttachments(tabs,error,onImage) {
           if (!result.ok) throw Error();
           item = fileTab(path,path.split(/[\\/]/).pop(),result);
         }
-        batch.set(id,{id,name:item.name,content:item.content});
+        batch.set(id,{id,name:item.name,path:item.path,content:item.content});
       }
       if (Array.from(batch.values()).reduce((n,d) => n+d.content.length,0) > 200000) {
         return error(t('内容过长，请缩小范围或新建对话'));

@@ -11,7 +11,7 @@ const out=fileURLToPath(new URL('../build-output/',import.meta.url));
 if(!process.versions.electron) {
   const dir=await fs.mkdtemp(path.join(out,'migration-'));
   console.log('Migration test',dir);
-  for(const phase of ['export','import','restart','all','reopen','chats']) {
+  for(const phase of ['export','import','restart','all','reopen','chats','upgrade']) {
     const r=spawnSync(electron,[fileURLToPath(import.meta.url),dir,phase],{stdio:'inherit',windowsHide:true,timeout:55000});
     if(r.status!==0)process.exit(1);
   }
@@ -20,7 +20,7 @@ if(!process.versions.electron) {
 const {app,dialog,safeStorage}=electron;
 const [dir,phase]=process.argv.slice(-2);
 const all=phase==='all'||phase==='reopen';
-const profile=path.join(dir,phase==='export'?'original':all?'complete':phase==='chats'?'chat-only':'destination');
+const profile=path.join(dir,phase==='upgrade'?'old-config':phase==='legacy'?'old-backup':phase==='export'?'original':all?'complete':phase==='chats'?'chat-only':'destination');
 await fs.mkdir(profile,{recursive:true});
 app.setPath('userData',profile);
 app.disableHardwareAcceleration();
@@ -30,9 +30,9 @@ const password='migration-test-密码';
 const apiKey='portable-secret-test-only';
 const network={mode:'intranet',origins:['http://ai.example.test']};
 const policy={scope:'workspaces',roots:[docs],draft:17,cleanup:false,merge:15,quota:10240};
-const settings={enabled:true,active:'a',remember:true,profiles:[
+const settings={enabled:true,active:'a',remember:true,options:{rounds:10,mode:'suggest',start:'document',quota:1100,attachments:'snapshot',compression:'ai'},profiles:[
   {id:'a',kind:'compatible',endpoint:'http://ai.example.test/v1',model:'local-model',key:apiKey,firstSeconds:88,
-    autoComplete:true,inputPrice:1.25,outputPrice:3.5},
+    context:{rounds:19},autoComplete:true,inputPrice:1.25,outputPrice:3.5},
   {id:'b',kind:'ollama',endpoint:'http://localhost:11434',model:'second'}],prompts:[{name:'翻译',text:'保留格式'}]};
 const archive=kind=>path.join(dir,'sample.lulu-'+kind);
 
@@ -46,6 +46,15 @@ async function test() {
     await fs.writeFile(loose,'![demo](sample.svg)');
     await fs.writeFile(path.join(dir,'sample.svg'),'<svg/>');
     await fs.writeFile(path.join(profile,'workspaces.json'),JSON.stringify([{name:'别名',rootPath:docs}]));
+  }
+  if(phase==='upgrade') {
+    await app.whenReady();
+    const p=settings.profiles[0];
+    const identity=JSON.stringify([p.id,p.endpoint,p.kind,p.model]);
+    const turns=[{question:'旧版内容',answer:'原始问答'}];
+    const history=(await safeStorage.encryptStringAsync(JSON.stringify({identity,turns}))).toString('base64');
+    await fs.writeFile(path.join(profile,'ai.json'),JSON.stringify({remember:true,enabled:true,active:'a',prompts:[],
+      profiles:[{id:p.id,kind:p.kind,endpoint:p.endpoint,model:p.model,history}]}));
   }
   let win,selected,accept=true;
   const ready=new Promise(resolve=>app.once('browser-window-created',(_,w)=>{
@@ -75,6 +84,29 @@ async function test() {
     const r=await run('lulu.history('+JSON.stringify(action)+','+JSON.stringify(input)+')');
     assert.ok(r.ok,r.error);return r.value;
   };
+  if(phase==='upgrade') {
+    const rows=(await run('lulu.ai("library")')).all;
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].turns[0].answer,'原始问答');
+    const conf=await fs.readFile(path.join(profile,'ai.json'),'utf8');
+    assert.ok(!conf.includes('"history"')&&!conf.includes('原始问答'));
+    console.log('Upgrading encrypted 0.4.1 profile passed');return;
+  }
+  if(phase==='legacy') {
+    for(const kind of ['chats','all']) {
+      selected=kind;
+      const outcome=await run('lulu.backup("'+kind+'","import",'+JSON.stringify({password})+')');
+      assert.ok(outcome.ok,outcome.error);
+      const rows=(await run('lulu.ai("library")')).all;
+      assert.equal(rows.length,2);
+      assert.ok(rows.every(r=>r.imported&&r.id.startsWith('legacy-')));
+      assert.deepEqual(rows.map(s=>s.turns[0].answer).sort(),['另一条回答','私密回答'].sort());
+      assert.equal(outcome.ai.options.rounds,6);
+      assert.equal(outcome.ai.options.mode,'manual');
+      if(kind==='all')assert.ok(outcome.files.mounted[0].rootPath);
+    }
+    console.log('0.4.1 legacy chat and full migration passed');return;
+  }
   if(phase==='chats') {
     selected='chats';
     const restore=visible=>run('lulu.backup("chats","import",'+JSON.stringify({password,visible})+')');
@@ -82,13 +114,23 @@ async function test() {
     assert.ok(initial.ok,initial.error);
     assert.equal(initial.ai.enabled,false);
     assert.ok(initial.ai.profiles.length===2&&initial.ai.profiles.every(p=>!p.hasKey));
-    const previous=(await run('lulu.ai("history",{profileId:"a"})')).turns;
-    const visible={id:'a',turns:[...previous,{question:'未保存',answer:'当前窗口'}]};
-    const again=await restore(visible);
+    const again=await restore();
     assert.ok(again.ok,again.error);
-    const merged=(await run('lulu.ai("history",{profileId:"a"})')).turns;
-    assert.deepEqual(merged.map(t=>t.answer),['私密回答','当前窗口']);
-    assert.ok(merged.every(t=>t.isolated&&t.archived));
+    const merged=(await run('lulu.ai("library")')).all;
+    assert.equal(merged.length,3);
+    assert.equal(merged.find(s=>s.id==='sessionA').turns.length,12);
+    assert.ok(merged.every(t=>t.turns?t.imported:t.locked));
+    // Migrating chats first is common when a user starts with a new computer
+    // and only later decides to bring the original workspace across.
+    selected='all';
+    const complete=await run('lulu.backup("all","import",'+JSON.stringify({password})+')');
+    assert.ok(complete.ok,complete.error);
+    const linked=(await run('lulu.ai("library")')).all;
+    const restored=path.join(complete.files.mounted[0].rootPath,'notes.md');
+    assert.equal(linked.length,3);
+    assert.equal(linked.find(s=>s.id==='sessionA').link,restored);
+    assert.equal(linked.find(s=>s.id==='memory').link,restored);
+    assert.equal(linked.find(s=>s.id==='sessionA').turns[0].files[0].path,restored);
     console.log('Migration chats passed');return;
   }
   if(!['restart','reopen'].includes(phase)) {
@@ -97,9 +139,17 @@ async function test() {
       assert.ok((await run('lulu.network('+JSON.stringify(network)+')')).ok);
       const res=await run('lulu.ai("save",'+JSON.stringify(settings)+')');
       assert.ok(res.ok,res.error);
-      const chat=await run('lulu.ai("remember",{profileId:"a",turns:[{question:"迁移问题",answer:"私密回答"}]})');
+      const updated=Date.now();
+      const rows=settings.profiles.map(({id,kind,endpoint,model},i)=>({
+        id:i?'sessionB':'sessionA',profileId:id,model,kind,endpoint,updated,created:updated,
+        title:'测试',type:'document',link:file,summary:{text:'保留摘要',count:1,last:'m0'},
+        turns:Array.from({length:i?1:12},(_,j)=>({id:'m'+j,question:'迁移问题',answer:i?'另一条回答':'私密回答',
+          files:[{name:'正文',path:file,content:'附件快照'}],alternatives:[{id:'other',question:'问题',answer:'候选'}]}))
+      }));
+      rows.push({id:'memory',updated,scope:'document',link:file,text:'项目格式规范',on:true,source:'sessionA'},
+        {...rows[0],id:'temp',type:'private'});
+      const chat=await run('lulu.ai("updateLibrary",'+JSON.stringify({rows})+')');
       assert.ok(chat.ok,chat.error);
-      assert.ok((await run('lulu.ai("remember",{profileId:"b",turns:[{question:"模型乙",answer:"另一条回答"}]})')).ok);
       const kb=await run('lulu.knowledge("save",'+JSON.stringify({name:'迁移知识库',sources:[docs],auto:true})+')');
       assert.ok(kb.ok,kb.error);
       await until('lulu.knowledge("list").then(r=>r.value[0]?.files===1&&!r.value[0]?.progress)');
@@ -162,6 +212,7 @@ async function test() {
       await click('[data-backup=submit]');
       await until('!!q(".backup-list [role=status],.backup-form [role=alert]")');
       assert.ok(await run('!!q(".backup-list")'),await run('q(".settings-content").innerText'));
+      if(phase==='import'&&kind==='settings')assert.equal((await run('lulu.ai("library")')).all.length,0);
       const bytes=await fs.readFile(archive(kind));
       for(const s of [apiKey,'local-model','版本二','私密回答','不会丢失的摘要',password])assert.ok(!bytes.includes(Buffer.from(s)));
     }
@@ -173,6 +224,8 @@ async function test() {
   assert.equal(ai.profiles[0].firstSeconds,88);
   assert.equal(ai.profiles[0].inputPrice,1.25);
   assert.equal(ai.profiles.length,2);
+  for(const [k,v] of Object.entries(settings.options))assert.equal(ai.options[k],v);
+  assert.equal(ai.profiles[0].context.rounds,19);
   assert.deepEqual(ai.prompts,settings.prompts);
   assert.ok(!JSON.stringify(ai).includes(apiKey));
   const saved=JSON.parse(await fs.readFile(path.join(profile,'ai.json'),'utf8'));
@@ -192,9 +245,22 @@ async function test() {
   const temp=await run('JSON.parse(localStorage.getItem("lulu.temporaryFiles"))');
   assert.equal(temp.closed.length,1);
   assert.equal(await fs.readFile(path.join(path.dirname(temp.closed[0]),'sample.svg'),'utf8'),'<svg/>');
-  const chat=(await run('lulu.ai("history",{profileId:"a"})')).turns;
-  assert.equal(chat[0].answer,'私密回答');
-  assert.equal((await run('lulu.ai("history",{profileId:"b"})')).turns[0].answer,'另一条回答');
+  const {all:rows}=await run('lulu.ai("library")');
+  assert.equal(rows.length,3);
+  const chat=rows.find(s=>s.id==='sessionA');
+  assert.equal(chat.turns.length,12);
+  assert.equal(chat.turns[0].answer,'私密回答');
+  assert.equal(chat.turns[0].files[0].content,'附件快照');
+  assert.equal(chat.turns[0].alternatives[0].answer,'候选');
+  assert.equal(chat.summary.text,'保留摘要');
+  assert.equal(rows.find(s=>s.id==='sessionB').turns[0].answer,'另一条回答');
+  const location=all?path.join(root,'notes.md'):file;
+  assert.equal(chat.link,location);
+  assert.equal(chat.turns[0].files[0].path,location);
+  const memory=rows.find(s=>s.id==='memory');
+  assert.equal(memory.link,location);
+  assert.equal(memory.text,'项目格式规范');
+  if(phase!=='export')assert.ok(memory.locked&&chat.imported);
   assert.ok(!JSON.stringify(saved).includes('私密回答'));
   const libraries=(await run('lulu.knowledge("list")')).value;
   assert.equal(libraries.length,1);

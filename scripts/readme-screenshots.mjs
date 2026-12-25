@@ -213,9 +213,15 @@ async function capture() {
     await until('!!q("[data-ai=action]")');
     await fill('[data-ai=action]','review');
     await click('[data-ai=send]');
+    await until('!!q("[data-chat=decline]")');
+    await click('[data-chat=decline]');
     await until('all("[data-ai=apply]").length===2 && !q(".toast")');
     await click('[data-ai=locate]');
     await shot('ai-review');
+    await click('[data-chat=history]');
+    await until('!!q(".chat-card")');
+    await shot('chat-history');
+    await click('.chat-subhead button');
     await click('[data-action=ai]');
     await until('!q(".ai-panel")');
   } finally { provider.close(); }

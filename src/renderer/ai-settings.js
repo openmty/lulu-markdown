@@ -3,12 +3,16 @@ import {Check, Plus, Trash2} from 'lucide-react';
 import {t} from '../shared/i18n.js';
 import {aiTimeouts,minAISeconds,maxAISeconds} from '../shared/ai-timeouts.js';
 
+import {ChatOptions} from './conversation-settings.js';
+import {options,contextDefaults} from '../shared/conversations.js';
+
 const nativeURL = 'http://127.0.0.1:11434';
 const compatibleURL = 'https://api.openai.com/v1';
 const emptyProfile = () => ({id:crypto.randomUUID(),kind:'ollama',endpoint:nativeURL,model:''});
 
 export function AISettings({config,onSave}) {
   const [form,setForm] = useState(config);
+  const [section,select]=useState('model');
   const [busy,setBusy] = useState('');
   const [status,setStatus] = useState(null);
   const [models,setModels] = useState([]);
@@ -72,6 +76,17 @@ export function AISettings({config,onSave}) {
   }
   return <form className="ai-settings" onSubmit={e => { e.preventDefault(); request('save'); }}>
     <fieldset disabled={!!busy}>
+      <nav className="chat-tabs">{Object.entries({model:'模型服务',chat:'对话',context:'上下文',prompts:'自定义指令'}).map(([id,name])=>
+        <button key={id} type="button" data-chat={'config-'+id} aria-pressed={section===id} onClick={()=>select(id)}>{t(name)}</button>)}</nav>
+      {section==='chat'&&<><label className="ai-switch"><input type="checkbox" checked={form.remember}
+        onChange={e=>update({remember:e.target.checked,consent:true})}/>{t('在本机加密保存完整对话')}</label>
+        <ChatOptions value={{...options(),...form.options}} change={fields=>update({options:{...form.options,...fields}})}/></>}
+      {section==='context'&&<>
+        <ChatOptions context value={{...options(),...form.options}} change={fields=>update({options:{...form.options,...fields}})}/>
+        {profile&&<><label className="ai-switch"><input type="checkbox" checked={!!profile.context} onChange={e=>edit({context:e.target.checked?options(form.options,contextDefaults):undefined})}/>{t('模型独立配置')} · {profile.model}</label>
+          {profile.context&&<ChatOptions context value={profile.context} change={fields=>edit({context:{...profile.context,...fields}})}/>}</>}
+      </>}
+      {section==='model'&&<>
       <label className="ai-switch">
         <input type="checkbox" checked={enabled} data-ai="enable"
           onChange={e => e.target.checked && !profiles.length ? add() : update({enabled:e.target.checked})}/>
@@ -80,18 +95,19 @@ export function AISettings({config,onSave}) {
       <small>{t('默认关闭。手动请求和已开启的自动补全会访问所选服务。')}</small>
       <label className="ai-switch">
         <input type="checkbox" checked={form.remember} data-ai="remember"
-          onChange={e => update({remember:e.target.checked})}/>
-        {t('在本机加密保存每个模型最近 6 轮问答')}
+          onChange={e => update({remember:e.target.checked,consent:true})}/>
+        {t('在本机加密保存完整对话')}
       </label>
-      <small>{t('关闭此项并保存会清除本机记录。回复可能包含文档原文。')}</small>
-      {(enabled || profile) && <div className="ai-row">
+      <small>{t('关闭保存后保留已有记录。回复可能包含文档原文。')}</small>
+      </>}
+      {(section==='model'||section==='context')&&(enabled || profile) && <div className="ai-row">
         <select aria-label={t('默认模型')} value={active} data-ai="profiles" onChange={e => update({active:e.target.value})}>
           {profiles.map((p,i) => <option value={p.id} key={p.id}>{i+1}. {p.model || t('新模型')} · {p.endpoint}</option>)}
         </select>
         <button type="button" className="btn" disabled={profiles.length >= 20} onClick={add}><Plus size={14}/>{t('新增')}</button>
         <button type="button" className="icon-btn" title={t('删除模型')} onClick={remove}><Trash2 size={16}/></button>
       </div>}
-      {profile && <>
+      {section==='model'&&profile && <>
         <div className="ai-profile">
           <label>{t('接口类型')}
             <select data-ai="kind" value={profile.kind} onChange={e => edit({kind:e.target.value,
@@ -154,7 +170,7 @@ export function AISettings({config,onSave}) {
         </div>
         <small>{t('每百万 Token 的美元价格。填写两项后显示预估费用，实际费用以服务商账单为准。')}</small>
       </>}
-      <div className="ai-row">
+      {(section==='model'||section==='prompts')&&<><div className="ai-row">
         <strong>{t('自定义指令')}</strong>
         <button type="button" className="btn" data-ai="add-prompt" disabled={prompts.length >= 50}
           onClick={() => update({prompts:[...prompts,{name:'',text:''}]})}><Plus size={14}/>{t('新增')}</button>
@@ -168,6 +184,7 @@ export function AISettings({config,onSave}) {
         </div>
         <textarea required maxLength={4000} rows={3} placeholder={t('输入指令')} value={p.text} onChange={e => editPrompt(i,{text:e.target.value})}/>
       </div>)}
+      </>}
     </fieldset>
     <div className="ai-row ai-settings-footer">
       <span role={status?.error ? 'alert' : 'status'}>{busy ? t('处理中…') : status?.message}</span>

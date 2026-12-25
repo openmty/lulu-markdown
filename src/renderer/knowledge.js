@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {BookOpen,Check,ChevronRight,FileText,FolderPlus,LibraryBig,Pause,Pencil,Play,Plus,RefreshCw,Search,Sparkles,Trash2,X} from 'lucide-react';
 import {t} from '../shared/i18n.js';
+import {Caption} from './setting-help.js';
 import {knowledge,helper,checkStop} from './knowledge-rag.js';
 import './knowledge.css';
 
@@ -57,8 +58,8 @@ export function NetworkSettings() {
       intranet:['内网','仅允许本机和下列服务。HTTP 不加密文档和密钥，建议使用 HTTPS。'],
       offline:['离线','只允许本机服务，阻止外部模型、网络图片和外部链接。']}).map(([id,[label,help]])=>
       <label key={id} className="kb-choice"><input type="radio" name="network" value={id} checked={value.mode===id}
-        onChange={()=>update({mode:id})}/><span>{t(label)}<small>{t(help)}</small></span></label>)}
-    {value.mode==='intranet'&&<label>{t('允许的服务地址')}<textarea rows={4} value={value.origins}
+        onChange={()=>update({mode:id})}/><span><Caption name={label}/><small>{t(help)}</small></span></label>)}
+    {value.mode==='intranet'&&<label><Caption name="允许的服务地址"/><textarea rows={4} value={value.origins}
       placeholder={'https://ai.example.local\nhttp://192.168.1.10:8080'} onChange={e=>update({origins:e.target.value})}/></label>}
     <small>{t('保存后对新请求生效。知识索引保存在本机，发送问答时所选片段会传给当前模型。')}</small>
     <div className="kb-row"><button className="btn primary" data-kb="network-save" onClick={save}>{t('保存')}</button>

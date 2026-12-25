@@ -6,10 +6,19 @@ import {documentPath,writeHistory,restoreHistory} from './history-backup.js';
 import {knowledgeSnapshot,restoreKnowledge} from './knowledge-backup.js';
 import {extractFiles,inventory} from './migration-files.js';
 
-export function writeChats(write,groups) {
+import {checkRecord} from './conversation-store.js';
+
+const chunk=4*1024*1024;
+export function writeChats(write,groups,records=[]) {
   for(const {turns,...profile} of groups) {
     write({...profile,count:turns.length});
     for(const turn of turns)write(turn);
+  }
+  for(const row of records) {
+    const bytes=Buffer.from(JSON.stringify(row));
+    validate(bytes.length<=256*1024**2);
+    write({size:bytes.length});
+    for(let i=0;i<bytes.length;i+=chunk)write(bytes.subarray(i,i+chunk));
   }
 }
 export function readChats(reader,header,skip=false) {
@@ -28,7 +37,26 @@ export function readChats(reader,header,skip=false) {
     }
     result.push({id,kind,model,endpoint,turns});
   }
-  validate(read===header.turns);
+  const count=header.libraryCount??0;
+  validate(Number.isSafeInteger(count)&&count>=0);
+  const records=[];
+  for(let i=0;i<count;i++) {
+    const {size}=reader.json();
+    validate(Number.isSafeInteger(size)&&size>0&&size<=256*1024**2);
+    const parts=[];
+    for(let j=0;j<size;j+=chunk) {
+      const bytes=reader.bytes(chunk);
+      validate(bytes.length===Math.min(size-j,chunk));
+      if(!skip)parts.push(bytes);
+    }
+    if(!skip) {
+      const row=checkRecord(JSON.parse(Buffer.concat(parts).toString()));
+      read+=row.turns?.length||0;
+      records.push(row);
+    }
+  }
+  if(!skip||!count)validate(read===header.turns);
+  result.records=records;
   return result;
 }
 
@@ -59,7 +87,7 @@ export function exportMigration(store,p) {
       info.count=store.db.prepare('SELECT count(*) n FROM versions').get().n;
     }
     write({...header,...info});
-    writeChats(write,chats);
+    writeChats(write,chats,p.records);
     files?.write(write);
     if(kind==='all')writeHistory(store,write);
     if(index)index.write(write);
@@ -95,7 +123,7 @@ function workspaceWriter(store,mounted) {
   };
 }
 
-export function importMigration(store,{source,password,token,kind,directory},settings,pathKey) {
+export function importMigration(store,{source,password,token,kind,directory,folderName},settings,pathKey) {
   return readBundle(source,kind,password,reader=>{
     validate(token===reader.token);
     const header=reader.json();
@@ -106,7 +134,12 @@ export function importMigration(store,{source,password,token,kind,directory},set
       const result={};
       let files;
       if(kind!=='knowledge') {
-        root=fs.mkdtempSync(path.join(directory,'Lulu MD-'));
+        if(folderName) {
+          validate(/^Lulu MD-[a-f0-9-]{36}$/.test(folderName));
+          const proposed=path.join(directory,folderName);
+          fs.mkdirSync(proposed);
+          root=proposed;
+        }else root=fs.mkdtempSync(path.join(directory,'Lulu MD-'));
         files=extractFiles(reader,root);
         validate(files.files===header.files);
         workspaces=workspaceWriter(store,files.mounted);
@@ -121,7 +154,6 @@ export function importMigration(store,{source,password,token,kind,directory},set
           const {config,excluded}=header.history;
           const clean=settings(config,true);
           validate(Object.keys(store.config).every(k=>k in clean)&&Array.isArray(excluded)&&excluded.every(documentPath));
-          clean.roots=clean.roots.map(r=>files.map(r)||r);
           result.history=restoreHistory(store,reader,token,settings,pathKey,{
             map:files.map,config:clean,excluded,restoreIndex,
             commit(combined) {

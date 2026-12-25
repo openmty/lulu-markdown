@@ -7,7 +7,7 @@ export const historyId='history';
 export const basename=p=>p.split(/[\\/]/).pop();
 export const bytes=tab=>tab.bom+tab.content.replace(/\n/g,tab.eol);
 export const changed=()=>window.dispatchEvent(new Event('history-refresh'));
-const fields={docs:[],excluded:[],config:{quota:5120,roots:[]},total:0};
+const fields={docs:[],excluded:[],config:{quota:5120},total:0};
 const snapshot=tab=>({path:tab.path,text:bytes(tab),dirty:tab.dirty,revision:tab.revision});
 export async function call(action,p) {
   const r=await window.lulu.history(action,p);
@@ -37,14 +37,13 @@ export async function saved(tab,to,root,show) {
   } catch(e) {show(t('文件已保存，历史记录失败')+' · '+e.message,'error');return false;}
   finally {changed();}
 }
-export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDocuments,show,latest,editorRef,workspaces,openFile,saveOne,requestId,setOpening}) {
+export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDocuments,show,latest,editorRef,workspaces,openFile,requestId,setOpening}) {
   const [data,setData]=useState(fields),[target,setTarget]=useState(null),[form,setForm]=useState(null);
   const previous=useRef(),ranges=useRef(new Map()),prompted=useRef(new Set()),timer=useRef(new Map());
   const visible=activeTabId===historyId;
   const root=path=>workspaces.map(w=>w.rootPath).filter(r=>pathKey(path).startsWith(pathKey(r).replace(/\/$/,'')+'/')).sort((a,b)=>b.length-a.length)[0];
   const find=path=>path&&data.docs.find(d=>!d.deleted&&pathKey(path)===pathKey(d.path));
   const excluded=path=>data.excluded.some(file=>pathKey(file)===pathKey(path));
-  const off=data.config.scope==='off';
   const tabFor=path=>latest.current.documents.find(tab=>!tab.closed&&pathKey(tab.path)===pathKey(path));
   const report=useCallback(e=>show(e.message,'error'),[show]);
   const knownPaths=useRef(new Map());
@@ -87,10 +86,7 @@ export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDo
   const starting=useRef(new Set());
   function onEdit(tab,value) {
     if(!tab||tab.content===value||!/\.(md|markdown|mdx)$/i.test(tab.path))return;
-    const {scope,roots}=data.config;
-    if(scope==='manual'||scope==='off')return;
     const key=pathKey(tab.path);
-    if(scope==='workspaces'&&!roots.some(r=>key.startsWith(pathKey(r).replace(/\/$/,'')+'/')))return;
     if(starting.current.has(key)||find(tab.path)||excluded(tab.path))return;
     starting.current.add(key);
     call('firstEdit',{...snapshot(tab),root:root(tab.path)}).then(id=>id&&refresh())
@@ -132,16 +128,11 @@ export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDo
     setTarget(null);
     if(visible) setActiveTabId(documents.find(t=>!t.closed&&t.id===previous.current)?.id??documents.findLast(t=>!t.closed)?.id??null);
   }
-  function open(path,manual=false) {
-    if(path&&!/\.(md|markdown|mdx)$/i.test(path))return go();
-    if(!path&&manual&&target?.id)path=data.docs.find(d=>d.id===target.id&&!d.missing&&!d.deleted&&d.state!=='off')?.path;
-    if(!path) return go();
+  function open(path) {
+    if(!path||!/\.(md|markdown|mdx)$/i.test(path))return go();
     const doc=find(path);
-    if(doc&&manual==='settings')return go(doc.id,null,'settings');
-    if(doc&&(doc.blocked||doc.missing))return go(doc.id);
-    if(!doc&&(off||excluded(path)))return setForm({policy:true,path,off});
-    if(!doc||manual) setForm({path,doc,manual,tab:tabFor(path),root:root(path)});
-    else go(doc.id);
+    if(doc)return go(doc.id);
+    setForm({path,excluded:excluded(path)});
   }
   useEffect(()=>{
     if(!activeTab||form) return;
@@ -150,23 +141,6 @@ export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDo
     prompted.current.add(d.pending);
     setForm({recovery:true,doc:d,path:d.path,tab:activeTab});
   },[activeTab?.id,data,form]);
-  async function create(form,values,write) {
-    const {path,tab,doc,root}=form;
-    if(tab&&tabFor(path)!==tab) throw Error(t('文件内容已变化，请重试'));
-    const written=!!(tab?.dirty&&write);
-    if(written&&!await saveOne(tab,false,false,true)) return false;
-    const payload={...values,path,root,text:tab&&bytes(tab),written};
-    let id,version;
-    if(doc) {
-      const row=await call('record',{...payload,kind:'manual'});
-      if(!row)throw Error(t('历史记录不可用'));
-      id=doc.id;version=row.id;
-    } else id=await call('enable',payload);
-    await refresh();
-    setForm(null);
-    if(!doc||visible) go(id,version);
-    else show(t('版本已保存'),'success');
-  }
   async function current(d) {
     const tab=tabFor(d.path);
     if(tab) return tab;
@@ -193,9 +167,8 @@ export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDo
     return prior?.content===tab.content?prior.range:null;
   };
   const files=target?[...documents.filter(x=>!x.closed),{id:historyId,path:t('历史版本'),name:t('历史版本')}]:documents.filter(x=>!x.closed);
-  return {target,data,show,visible,files,open,go,close,refresh,form,setForm,create,restore,find,report,current,selection,dismiss,
-    off,excluded,onEdit,exclude:(path,on)=>call('exclude',{path,on}).then(()=>refresh()).catch(report),
-    toggle:d=>call('state',{id:d.id,state:d.state==='active'&&!d.blocked?'paused':'active'}).then(changed).catch(report),
+  return {target,data,show,visible,files,open,go,close,refresh,form,setForm,restore,find,report,current,selection,dismiss,
+    excluded,onEdit,
     root,active:find(activeTab?.path),openDoc:path=>openFile(path,basename(path),null,!root(path)),
     select:()=>{remember();setActiveTabId(historyId);}};
 }

@@ -2,8 +2,11 @@ import './settings.css';
 import {HistoryContext,historyId,useHistory,protect,saved,call as historyCall,changed as historyChanged} from './history-client.js';
 import {HistoryTab,HistoryForm,HistoryStatus,HistoryDelete} from './history.js';
 import {HistoryBadge} from './history-ui.js';
-import {History,BookmarkPlus,PauseCircle,PlayCircle,ShieldOff} from 'lucide-react';
+import {History,ShieldOff} from 'lucide-react';
 import './ai.css';
+import './conversations.css';
+import {centerId,chatTab,useConversations} from './conversation-state.js';
+import {ChatList,chatActions} from './conversation-ui.js';
 import {AIPanel} from './ai-panel.js';
 import {KnowledgeDialog} from './knowledge.js';
 import {knowledge} from './knowledge-rag.js';
@@ -67,14 +70,6 @@ if (typeof document !== 'undefined') {
 }
 // Also close menus when the native title bar steals focus (main forwards
 // this via IPC) or the renderer loses window focus for any reason.
-// Close open node menus when the tree scrolls so fixed-positioned menus
-// never detach from their anchor row.
-if (typeof document !== 'undefined') {
-  const onTreeScroll = event => {
-    if (event.target.closest?.('.workspace-tree')) closeOpenMenus();
-  };
-  document.addEventListener('scroll', onTreeScroll, true);
-}
 if (typeof window !== 'undefined') {
   if (window.lulu?.onMenuDismiss) {
     window.lulu.onMenuDismiss(() => closeOpenMenus());
@@ -121,7 +116,7 @@ function menuPosStyle(anchorEl, extra) {
   if (left + estW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - 8 - estW);
   let top = r.bottom + 4;
   if (top + estH > window.innerHeight - 8) top = Math.max(8, r.top - estH - 4);
-  return { position: 'fixed', left, top, zIndex: 200, ...extra };
+  return { left, '--menu-top': top + 'px', ...extra };
 }
 function locationAction(target,show) {
   return {label:t('打开所在位置'),icon:<FolderOpen size={13}/>,run:async () => {
@@ -178,15 +173,7 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
         { label: t('粘贴'), icon: <ClipboardPaste size={13} />, run: doPaste },
         locationAction(nodePath,show),
         libraryAction(nodePath,show,node.temporary),
-        ...(markdown&&(tracked||!excluded&&!history.off)?[{label:tracked?t('历史版本')+' · '+tracked.count:t('启用版本管理'),icon:<History size={13}/>,run:()=>history.open(nodePath)}]:[]),
-        ...(tracked&&!tracked.missing&&!history.off&&!excluded?[
-          ...(!tracked.blocked?[{label:t('创建版本'),icon:<BookmarkPlus size={13}/>,run:()=>history.open(nodePath,true)}]:[]),
-          {label:t(tracked.blocked?'手动启用此文件':tracked.state==='active'?'暂停记录':'继续记录'),
-            icon:!tracked.blocked&&tracked.state==='active'?<PauseCircle size={13}/>:<PlayCircle size={13}/>,
-            run:()=>history.toggle(tracked)},
-          {label:t('此文件的设置'),icon:<Settings size={13}/>,run:()=>history.open(nodePath,'settings')},
-        ]:[]),
-        ...(markdown?[{label:t(excluded?'取消版本排除':'排除此文件的版本记录'),icon:<ShieldOff size={13}/>,run:()=>history.exclude(nodePath,!excluded)}]:[]),
+        ...(markdown?history.chatActions(nodePath,'document'):[]),
         { label: t('删除文件'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
       ]
     : [
@@ -242,7 +229,7 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
              style={rowMenuStyle}
         >
           {menuItems.map((item) => (
-            <button key={item.label}
+            <button key={item.label} title={item.hint}
                     className={`node-menu-item ${item.danger ? 'danger' : ''}`}
                     onClick={() => { closeOpenMenus(); item.run(); }}>
               {item.icon} {item.label}
@@ -437,7 +424,8 @@ function WorkspaceTree({ workspaces, temporaryFiles, activeTabId, onRemoveTempor
 
   return (
     <div className="workspace-panel">
-      <div className="workspace-tree" style={{ flex: 1, overflow: 'auto', padding: 8 }}>
+      {/* Only scrolling the tree moves the anchor. The menu scrolls independently. */}
+      <div className="workspace-tree" onScroll={closeOpenMenus}>
         {temporaryFiles.length > 0 && (
           <div className="temporary-files" role="group" aria-label={t('临时文件')} ref={temporaryList}>
             {temporaryFiles.map(tab => {
@@ -494,6 +482,7 @@ function WorkspaceTree({ workspaces, temporaryFiles, activeTabId, onRemoveTempor
                         {item.icon} {item.label}
                       </button>
                     ))}
+                    {chatActions(ws.rootPath,'workspace').map(item=><button className="node-menu-item" key={item.label} title={item.hint} onClick={()=>{closeOpenMenus();item.run();}}>{item.icon}{item.label}</button>)}
                     {transfers.hasCopy() && <button className="node-menu-item" onClick={() => {
                       closeOpenMenus();
                       transfers.paste(key);
@@ -677,7 +666,7 @@ function EditorTabs({tabs, activeId, onSelect, onClose}) {
     {tabs.map(tab => (
       <div key={tab.id} className={tab.id === activeId ? 'editor-tab active' : 'editor-tab'}
         onClick={() => onSelect(tab.id)} title={tab.path}>
-        {tab.id===historyId?<History size={13}/>:<FileText size={13} />}
+        {chatTab(tab.id)?<Sparkles size={13}/>:tab.id===historyId?<History size={13}/>:<FileText size={13} />}
         <span className="tab-name">{tab.name}</span>
         {tab.dirty && <span className="dirty" title={t('未保存的更改')} />}
         <button className="tab-close" aria-label={t('关闭') + ' ' + tab.name}
@@ -713,7 +702,19 @@ function App() {
   const chatRef=useRef(null);
   const [chatRevision,refreshChats]=useState(0);
   const [aiOpen,setAIOpen] = useState(false);
+  const [chatSlot,setSlot]=useState(null);
   const { toast, show, clear: clearToast } = useToast();
+  const chats=useConversations({config:ai,setAI,show,workspaces,documents,activeTabId,setActiveTabId,setAIOpen,setPage,revision:chatRevision});
+  useEffect(()=>{
+    function choose({detail:{type,path,action}}) {
+      if(action==='memory')return chats.editMemory({scope:type,link:path});
+      if(action==='history')return chats.linkedHistory(path);
+      if(!ai?.enabled)return setPage('ai');
+      chats.create({type,link:path});
+    }
+    window.addEventListener('lulu-chat',choose);
+    return ()=>window.removeEventListener('lulu-chat',choose);
+  },[chats]);
   useEffect(() => {
     api.ai('read').then(result => {
       if (result.ok) setAI(result.config);
@@ -812,7 +813,6 @@ function App() {
     const result = await api.workspaceRemove(rootPath);
     if (result.ok) {
       setWorkspaces(prev => prev.filter(w => w.rootPath !== rootPath));
-      historyCall('unmount',{path:rootPath}).then(historyChanged).catch(e=>show(e.message,'error'));
     }
     else show(result.error, 'error');
   }, [show]);
@@ -822,6 +822,7 @@ function App() {
   }
 
   function onPathChange(oldPath, newPath, moved) {
+    chats.relocate(oldPath,newPath);
     historyCall('relocate',{path:oldPath,to:newPath,root:history.root(newPath)}).then(historyChanged).catch(history.report);
     const from = pathKey(oldPath);
     setDocuments(prev => prev.map(tab => {
@@ -910,11 +911,12 @@ function App() {
 
   function applyClose(next, active = activeTabId) {
     setDocuments(next);
-    if (!active || active===historyId || next.some(tab => !tab.closed && tab.id === active)) return;
+    if (!active || chatTab(active) || active===historyId || next.some(tab => !tab.closed && tab.id === active)) return;
     const last = next.findLast(tab => !tab.closed);
     setActiveTabId(last?.id ?? null);
   }
   function closeTab(tabId, {removeFromList = false} = {}) {
+    if(chatTab(tabId))return chats.close(tabId);
     if(tabId===historyId) return history.close();
     const tab = documents.find(item => item.id === tabId);
     if (!tab) return;
@@ -966,7 +968,7 @@ function App() {
 
   const [saving,setSaving] = useState(false);
   const savingRef = useRef(false);
-  const saveOne = useCallback(async (tab,as = false,notify=false,checkpoint=false) => {
+  const saveOne = useCallback(async (tab,as = false,notify=false) => {
     const {path,content,id,revision} = tab;
     try {
       const bytes = tab.bom + (tab.eol === '\n' ? content : content.replace(/\n/g,tab.eol));
@@ -980,7 +982,7 @@ function App() {
       }
       if (result.canceled) return false;
       if (!result.ok) throw Error(result.error || t('文件内容已变化，请重试'));
-      const recording=checkpoint||saved(tab,as?result.path:null,history.root(as?result.path:path),show);
+      const recording=saved(tab,as?result.path:null,history.root(as?result.path:path),show);
       const name = as ? result.path.split(/[\\/]/).pop() : tab.name;
       setDocuments(prev => {
         const current = prev.find(t => t.id === id);
@@ -1001,7 +1003,7 @@ function App() {
     }
   },[show,workspaces]);
 
-  const history=useHistory({documents,activeTab,activeTabId,setActiveTabId,setDocuments,show,latest,editorRef,workspaces,openFile,saveOne,requestId,setOpening});
+  const history=useHistory({documents,activeTab,activeTabId,setActiveTabId,setDocuments,show,latest,editorRef,workspaces,openFile,requestId,setOpening});
   history.settings=()=>setPage('history');
   history.recording=saving;
   const onEdit=useTreeAction(history.onEdit);
@@ -1154,8 +1156,8 @@ function App() {
       }
       if (page) return;
       if(history.form||document.querySelector('.hist-modal[open]')) return;
-      if(mod&&event.altKey&&(key==='h'||key==='s')) {
-        event.preventDefault();history.open(activeTab?.path,key==='s');return;
+      if(mod&&event.altKey&&key==='h') {
+        event.preventDefault();history.open(activeTab?.path);return;
       }
       if(history.visible&&!searchOpen&&(mod&&key==='f'||key==='escape')&&!event.target.closest('.ai-panel')) {
         event.preventDefault();
@@ -1165,7 +1167,7 @@ function App() {
       }
       if (mod && event.shiftKey && key === 'o') { event.preventDefault(); addWorkspace(); return; }
       if (mod && key === 'o') { event.preventDefault(); chooseFiles(); return; }
-      if (mod && key === 's') { event.preventDefault(); event.shiftKey ? saveAs() : saveActive(); return; }
+      if (mod && !event.altKey && key === 's') { event.preventDefault(); event.shiftKey ? saveAs() : saveActive(); return; }
       if (mod && key === 'f') {
         event.preventDefault();
         event.stopPropagation();
@@ -1190,10 +1192,8 @@ function App() {
   const treeRemove = useTreeAction(id => closeTab(id,{removeFromList:true}));
   const treeRename = useTreeAction(onWorkspaceName);
   const treeMove = useTreeAction(onPathChange);
-  const openHistory = useTreeAction(history.open);
-  const toggleHistory=useTreeAction(history.toggle);
-  const excludeHistory=useTreeAction(history.exclude);
-  const treeHistory = useMemo(()=>({open:openHistory,find:history.find,toggle:toggleHistory,off:history.off,excluded:history.excluded,exclude:excludeHistory}),[openHistory,toggleHistory,excludeHistory,history.data]);
+  chats.exportDocument=exportDocument;
+  const treeHistory = useMemo(()=>({chatActions,find:history.find,excluded:history.excluded}),[history.data]);
   const openLabel = t('打开文件') + (/Mac/.test(navigator.platform) ? ' (⌘O)' : ' (Ctrl+O)');
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -1325,12 +1325,14 @@ function App() {
         )}
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: 'var(--panel)' }}>
-          {history.files.length > 0 && (
-            <EditorTabs tabs={history.files} activeId={activeTabId} onSelect={id=>id===historyId?history.select():selectTab(id)} onClose={closeTab} />
+          {history.files.length+chats.files.length > 0 && (
+            <EditorTabs tabs={[...history.files,...chats.files]} activeId={activeTabId} onSelect={id=>chatTab(id)?chats.selectTab(id):id===historyId?history.select():selectTab(id)} onClose={closeTab} />
           )}
 
           {history.target&&<HistoryTab h={history} exportDocument={exportDocument} theme={prefs.theme}/>}
-          {!history.visible&&<>
+          <div ref={setSlot} className="chat-slot" hidden={!chats.full}/>
+          {activeTabId===centerId&&<ChatList c={chats} center/>}
+          {!history.visible&&!chatTab(activeTabId)&&<>
           <div className="toolbar-row">
             <FormatToolbar key={activeTabId + viewMode} disabled={!activeTab} editor={editorRef} run={run} />
             <button className="icon-btn" data-action="mode" title={t('切换源码与可视化编辑')}
@@ -1393,7 +1395,7 @@ function App() {
           </div>
           </>}
         </div>
-        <AIPanel key={chatRevision} chatRef={chatRef} config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
+        <AIPanel c={chats} slot={chatSlot} key={chatRevision} chatRef={chatRef} config={ai} open={aiOpen||chats.full} setOpen={setAIOpen} configure={() => setPage('ai')}
           knowledgeRequest={knowledgeRequest} consumed={()=>setKnowledgeRequest(null)}
           openLibrary={()=>setLibrary({})} openSource={openSource}
           switchProfile={active => setAI(current => ({...current,active}))}
@@ -1403,14 +1405,15 @@ function App() {
       {page === 'tour' && <Tour prefs={prefs} change={change} close={closePage}/>}
       {history.form&&<HistoryForm h={history}/>}
       {deleteHistory&&<HistoryDelete request={deleteHistory} answer={purge=>{askDelete(null);deleteHistory.resolve(purge);}}/>}
-      {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage} openHistory={history.go} workspaces={workspaces}
+      {page && page !== 'tour' && <SettingsDialog c={chats} page={page} setPage={setPage} prefs={prefs} change={change} close={closePage} openHistory={history.go}
         historyData={history.data} backupInput={(kind,action)=>{
           const extra={};
           if(action==='export'&&(kind==='files'||kind==='all')) {
             if(documents.some(d=>d.dirty))throw Error(t('请先保存所有已修改的文档'));
             extra.temporary=temporaryFiles.map(tab=>({file:tab.path,closed:!!tab.closed,active:activeTabId===tab.id}));
           }
-          if(kind==='all'||kind==='chats')extra.visible=chatRef.current?.();
+          if(kind==='all'||kind==='chats')extra.visible={...chatRef.current?.(),
+            rows:action==='export'?chats.sessions.filter(s=>s.type!=='private'&&s.turns.length&&(!chats.sizes[s.id]||chats.dirty.current.has(s.id))):[]};
           return extra;
         }} restored={async result=>{
           if(result.prefs)change(result.prefs);

@@ -13,7 +13,7 @@ export function useAIRequest() {
     }
   };
   useEffect(() => stop,[]);
-  async function send(profileId,messages,complete) {
+  async function send(profileId,messages,complete,effort) {
     if (pending.current) return;
     const job = pending.current = {id:crypto.randomUUID()};
     const activity = {id:job.id,startedAt:performance.now(),thought:'',omitted:false};
@@ -43,7 +43,7 @@ export function useAIRequest() {
       });
     });
     try {
-      const result = await window.lulu.ai('chat',{profileId,id:job.id,messages});
+      const result = await window.lulu.ai('chat',{profileId,id:job.id,messages,effort});
       if (job.stopped) throw Error(t('已停止'));
       if (!result.ok || !result.answer?.trim()) throw Error(result.error || t('模型响应不完整，请重试'));
       reply = result.answer;

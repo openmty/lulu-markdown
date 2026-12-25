@@ -540,8 +540,10 @@
       .toast.success { background: var(--success); }
 
       .node-menu {
-        max-height:min(390px,calc(100vh - 20px));
+        top: var(--menu-top);
+        max-height: min(390px, calc(100vh - var(--menu-top) - 8px));
         overflow:auto;
+        overscroll-behavior: contain;
         position: fixed;
         background: var(--panel);
         border: 1px solid var(--border);

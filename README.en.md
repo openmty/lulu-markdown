@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.4.1](CHANGELOG.md) development preview** · Compare a snapshot with unsaved edits and bring back a paragraph or an earlier image. Move workspaces, settings, version histories, chats and knowledge indexes in one encrypted file. Downloads point to the latest published release.
+**[v0.4.2](CHANGELOG.md) development preview** · Find an earlier discussion and branch from any turn. Preview context before sending and decide which preferences to remember. Downloads point to the latest published release.
 
 ## Explore the editor
 
@@ -65,13 +65,13 @@
 
 ## Restore a paragraph without losing newer edits
 
-Click the clock or press **Ctrl+Alt+H** to enable history for one file. Name a milestone with **Ctrl+Alt+S**. Open **Compare**, select the changes you want to undo, and restore them into the editor. Review the result before saving. On macOS use ⌘ instead of Ctrl.
+Lulu MD keeps the original on your first edit to any Markdown document, including temporary files. Reading alone creates no versions. Click the version in the status bar, click the clock at the top or press **Ctrl+Alt+H** to open history. You can star or rename important versions. Open **Compare**, select the changes you want to undo, and restore them into the editor. Review the result before saving. On macOS use ⌘ instead of Ctrl.
 
 <a href=".github/screenshots/en/history.png"><img src=".github/screenshots/en/history.png" alt="Named snapshots and a side-by-side comparison with the current Markdown" width="100%"></a>
 
-**Want to protect a whole project?** Under **Settings → Version history**, choose **Selected workspaces**, check the projects and save. **All documents** also covers temporary files. The first edit saves the original. Browsing alone creates no versions. History is opt-in by default and can be turned off globally. File exclusions take priority in every mode.
+**How do I adjust automatic history?** In **Settings → Version history**, adjust the save grouping interval, draft frequency, retention and storage limit. Individual files paused or excluded in previous versions stay that way and keep their existing history.
 
-<a href=".github/screenshots/en/history-scope.png"><img src=".github/screenshots/en/history-scope.png" alt="Four recording modes and workspace selection" width="78%"></a>
+<a href=".github/screenshots/en/history-scope.png"><img src=".github/screenshots/en/history-scope.png" alt="Automatic version recording and storage usage" width="78%"></a>
 
 **Which documents take up the most space?** In Settings, open version history and choose **Manage storage**. The meter breaks usage down by document history, images, drafts and trash. Shared images count once. The reclaimable column shows only data unique to that document. The default limit is 5 GB. This example uses a custom limit.
 
@@ -79,7 +79,7 @@ Click the clock or press **Ctrl+Alt+H** to enable history for one file. Name a m
 
 By default, repeated saves within a minute are grouped and unsaved changes get a draft every five minutes. Local images are stored by content. Remote images keep their URLs only. Local history and single-document ZIP files are unencrypted.
 
-**Moving to a new computer?** Save your work and choose **Settings → Backup → Export everything**. Transfer the encrypted `.lulu-all` file and keep the password separate. On the new computer, choose **Import everything**, enter the password and select a destination. Lulu MD restores files in a new folder and updates paths in version histories and knowledge bases. You can also export or import each of the five categories separately. [Migration guide in Chinese](docs/history-0.4.1.md#历史中心与迁移)
+**Moving to a new computer?** Save your work and choose **Settings → Backup → Export everything**. Transfer the encrypted `.lulu-all` file and keep the password separate. On the new computer, choose **Import everything**, enter the password and select a destination. Lulu MD restores files in a new folder and updates paths in versions, chats, memories and knowledge bases. You can also export or import each of the five categories separately. [Migration guide in Chinese](docs/history-0.4.1.md#历史中心与迁移)
 
 <a href=".github/screenshots/en/backup.png"><img src=".github/screenshots/en/backup.png" alt="Full migration and separate backups for workspaces, settings, version histories, chats and knowledge indexes" width="78%"></a>
 
@@ -137,7 +137,9 @@ For a private deployment, choose **Settings → Network & privacy → Intranet**
 
 ### Development preview · AI assistant
 
-Run `dev-ai-0-4-1` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
+Run `dev-ai-0-4-2` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
+
+**Switch models** by clicking the model name at the bottom of the composer, then clicking the name again in the reasoning panel. You can also open the panel with `Ctrl+Shift+M` (`⌘⇧M` on macOS). Use the reset button to restore the model’s default reasoning effort.
 
 <img src=".github/screenshots/en/ai-review.png" width="100%" alt="Lulu MD showing two review suggestions beside a document about short links, with controls to locate, dismiss or accept each change">
 
@@ -147,7 +149,18 @@ The screenshot uses sample replies from a local test service. Your selected mode
 - **Review a draft.** Locate, accept or dismiss each suggestion. Compare changes before polishing, translating or formatting. Start a new draft from six templates, including meeting notes and technical designs.
 - **Follow progress.** Reasoning shared by the model expands as it arrives and folds when the answer starts. Adjust first output and idle timeouts separately for each model in AI settings.
 - **Combine sources.** Use `@` to attach document snapshots. Paste an image to extract text, tables, equations or Mermaid with a vision model. Preview a diagram before inserting it, then double-click to edit.
-- **Check the scope.** Selections and full documents include unsaved edits. Attachments are sent once. The six latest turns can include quoted text. Start a new chat to clear context. Enter both model rates to estimate costs.
+- **Check the scope.** Selections and full documents include unsaved edits. Attachments are sent once. Earlier replies may quote document text. Click the context meter to exclude individual memories or turns. Enter model rates to estimate costs.
+
+### Pick up an earlier discussion
+
+![Find a conversation from the chat history sidebar](.github/screenshots/en/chat-history.png)
+
+- **Find chats by file.** Open a proposal and choose **⋯ → New chat for this file**. Select **Include document** to send the text for review. Next time, choose **View chats for this file** to pick up where you left off.
+- **Link a chat and choose what to send.** Click + to start a chat linked to the active document by default. Use the composer to include a selection, the document or knowledge base results. No document text is attached by default. Use ⋯ by the chat title to change or remove the link or start a temporary chat.
+- **Save and find chats.** Choose encrypted local history on first send. Click the clock to search titles, paths, summaries and messages. In the chat manager, archive, restore or export selected chats to Markdown, PDF or DOCX. Branch from a reply to copy only the conversation up to that point.
+- **Choose what goes to the model.** Send up to 6 prior turns by default. Set 0–100 globally, per model or per chat. Zero omits prior turns and summaries. Compression runs locally by default. Optional AI summaries and titles use the current service and may cost extra.
+- **Manage memory.** Under **Settings → AI memory**, scope a preference to a chat, document, workspace or all files. Set an expiry and allowed models. Saving is manual by default. Temporary chats skip memory, history and backups.
+- **Move to a new computer.** Chat backups merge conversations, branches, alternative replies, memories, summaries, usage and saved attachments. Imported data requires approval before model use. Global settings include model overrides, context and memory options. Use Full migration to update paths. [Design and migration scope in Chinese](docs/conversations-0.4.2.md)
 
 ## Run from source
 
@@ -216,7 +229,7 @@ npm run dist:mac -- --x64     # Intel Mac only
 npm run dist:mac -- --arm64   # Apple Silicon Mac only
 ```
 
-Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-1` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-2` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
 
 </details>
 

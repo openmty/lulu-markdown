@@ -48,16 +48,16 @@ dialog, .insert-dialog input, .formula-dialog textarea, .search-input-row input,
 .settings-dialog:has([data-page=backup][aria-current]) { width:min(946px,94vw); height:min(712px,92vh); }
 .settings-dialog::backdrop { background:#0d192d66; backdrop-filter:blur(3px); }
 .settings-layout { display:grid; grid-template-columns:208px minmax(0,1fr); height:100%; }
-.settings-layout nav { display:flex; flex-direction:column; gap:5px; overflow-y:auto; background:var(--panel-alt); border-right:1px solid var(--border); padding:0 12px 16px; }
-.settings-layout nav h2 { margin:0 12px; line-height:68px; }
-.settings-layout nav button,.tour-skip {
+.settings-layout > nav { display:flex; flex-direction:column; gap:5px; overflow-y:auto; background:var(--panel-alt); border-right:1px solid var(--border); padding:0 12px 16px; }
+.settings-layout > nav h2 { margin:0 12px; line-height:68px; }
+.settings-layout > nav button,.tour-skip {
   display:flex; align-items:center; gap:10px; padding:11px; font:inherit; font-size:13px;
   border:0; border-radius:8px; cursor:pointer; background:transparent; color:var(--text-muted); text-align:left;
 }
-.settings-layout nav svg { flex:none; }
-.settings-layout nav button:last-child { margin-top:auto; }
-.settings-layout nav button:is([aria-current],:hover), .tour-skip:hover { background:var(--accent-soft); color:var(--accent); }
-.settings-layout nav button[aria-current] { font-weight:600; }
+.settings-layout > nav svg { flex:none; }
+.settings-layout > nav button:last-child { margin-top:auto; }
+.settings-layout > nav button:is([aria-current],:hover), .tour-skip:hover { background:var(--accent-soft); color:var(--accent); }
+.settings-layout > nav button[aria-current] { font-weight:600; }
 .settings-layout section { display:flex; flex-direction:column; min-height:0; }
 .settings-layout header,.tour-card header,.tour-card footer,.locale-picker,.key-list > div {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
@@ -78,7 +78,7 @@ dialog, .insert-dialog input, .formula-dialog textarea, .search-input-row input,
 .backup-list [role=status] span { white-space:pre-wrap; min-width:0; }
 .backup-title,.backup-actions,.backup-back,.backup-tip,.backup-list [role=status] { display:flex; gap:9px; align-items:center; }
 .backup-title,.backup-actions { flex-wrap:wrap; }
-.backup-title span { width:32px; height:32px; display:grid; place-items:center; color:var(--accent); background:var(--accent-soft); border-radius:9px; }
+.backup-title > span { width:32px; height:32px; display:grid; place-items:center; color:var(--accent); background:var(--accent-soft); border-radius:9px; }
 .backup-title small { color:var(--text-muted); font-size:11px; }
 .backup-list h3,.backup-form h3 { font-size:15px; margin:0; }
 .backup-list p,.backup-form p { margin:0; color:var(--text-muted); }

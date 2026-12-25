@@ -1,5 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, ChevronLeft } from 'lucide-react';
+import {MemorySettings} from './conversation-settings.js';
+import {Brain} from 'lucide-react';
 import { AISettings } from './ai-settings.js';
 import { NetworkSettings } from './knowledge.js';
 import { ShieldCheck } from 'lucide-react';
@@ -9,10 +11,11 @@ import { tip,privacy } from './history-ui.js';
 import { HistorySettings } from './history-storage.js';
 import { version, license } from '../../package.json';
 import { t, locales } from '../shared/i18n.js';
+import {Caption,Help} from './setting-help.js';
 import { themes } from './preferences.js';
 
 const pages = {
-  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], network:['网络与隐私',ShieldCheck], history:['历史版本',History],
+  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], memory:['AI 记忆',Brain], network:['网络与隐私',ShieldCheck], history:['历史版本',History],
   backup:['备份',HardDriveDownload], guide:['使用手册', BookOpen], about:['关于', Info],
 };
 
@@ -24,7 +27,7 @@ const tips = {
   mode: '在正文中直接编辑，或点击右侧按钮切换到 Markdown 源码。切换时会同步选区。',
   export: '保存源文件，或导出 PDF 和 DOCX。点击 DOCX 旁的箭头选择公式格式。',
   settings: '点击齿轮切换语言和皮肤，或在「备份」中一键迁移全部数据。按 F1 可随时打开使用手册。',
-  ai:'在设置中启用 AI 助手。选中文字润色，或打开侧栏审阅全文、引用文档和识别图片。写入前可预览。',
+  ai:'启用 AI 后点加号新建对话，默认关联当前文档。用下方的发送范围选择正文或知识库，点时钟找回历史对话。',
 };
 
 const steps = [
@@ -40,8 +43,8 @@ const steps = [
   ['[data-action=settings]', '个性化与帮助', tips.settings],
 ];
 
-function Language({prefs, change}) {
-  return <label className="locale-picker">{t('界面语言')}
+function Language({prefs, change,help=false}) {
+  return <label className="locale-picker">{help?<Caption name="界面语言"/>:t('界面语言')}
     <select value={prefs.locale} onChange={e => change({locale:e.target.value})}>
       {Object.entries(locales).map(([id,label]) => <option value={id} key={id} lang={id}>{label}</option>)}
     </select>
@@ -50,8 +53,8 @@ function Language({prefs, change}) {
 
 function Appearance(props) {
   return <>
-    <Language {...props} />
-    <h3>{t('皮肤')}</h3>
+    <Language {...props} help/>
+    <h3><Caption name="皮肤"/></h3>
     <div className="theme-list" role="group" aria-label={t('皮肤')}>
       {Object.entries(themes).map(([id,{name,colors}]) => {
         const active = props.prefs.theme === id;
@@ -73,8 +76,8 @@ const shortcuts = [
   ['添加工作区','Ctrl+Shift+O'], ['搜索','Ctrl+F'], ['保存','Ctrl+S'], ['另存为','Ctrl+Shift+S'],
   ['撤销','Ctrl+Z'], ['重做','Ctrl+Shift+Z'], ['加粗','Ctrl+B'], ['斜体','Ctrl+I'],
   ['链接','Ctrl+K'], ['清除格式','Ctrl+\\'], ['设置','Ctrl+,'], ['使用手册','F1'],
-  ['AI 手动补全','Alt+\\'],
-  ['历史版本','Ctrl+Alt+H'],['创建版本','Ctrl+Alt+S'],['下一处','F7'],
+  ['AI 手动补全','Alt+\\'], ['选择推理强度','Ctrl+Shift+M'],
+  ['历史版本','Ctrl+Alt+H'],['下一处','F7'],
 ];
 
 function Manual() {
@@ -100,25 +103,30 @@ function Manual() {
       '如果旧版 WPS 看不到可编辑公式，请选择“公式转高清图片（默认）”重新导出。图片形式的公式无法直接编辑。'],
     ['AI 助手',tips.ai,
       '选择 Ollama 或 OpenAI 兼容接口，填写地址与模型后保存。获取模型和测试连接会访问该服务。',
-      '选区和全文包含未保存的修改。对话会附带最近 6 轮问答，新建对话可清除上下文。',
+      '点击输入栏底部的模型名调整推理强度，再点面板里的模型名切换模型。点重置可恢复模型默认值。',
+      '选区和全文包含未保存的修改。上下文默认最多带 6 轮，可在设置、模型或会话菜单改为 0 至 100 轮。0 轮仍可使用已授权的记忆。',
       '按 Alt + 反斜杠请求补全，Tab 采纳，Esc 取消。自动补全默认关闭，开启后会在停笔时发送光标前后片段。',
       '全文审阅可逐条定位、采纳或忽略。智能排版支持选区或全文。选择文档模板后，可补充要求再生成草稿。',
       '模型返回的思考内容可展开查看，正文开始后自动收起。长文档可在 AI 设置中调整首次响应和输出中断的超时时间。',
       '用 @ 引用文档或粘贴图片。视觉模型可提取文字、表格、公式和 Mermaid。附件仅发送一次，后续对话可能引用回复中的内容。',
       '填写模型输入和输出单价可估算费用。未返回用量时按文字估算，不含图片。请以服务商账单为准。',
       '生成后可比较差异、替换原文或插入下方。修改后可撤销。双击图表可用 AI 修改草稿，点击应用修改后写回。'],
+    ['对话历史','首次发送可选择加密保存完整问答，关闭后保留已有记录。点会话标题旁的「⋯」可更改或解除关联，也可新建临时对话。临时对话不保存、不使用记忆。',
+      '文件菜单中的「为此文件新建对话」从空白开始。「查看此文件的对话」可找回之前的问答。需要发送正文时，先打开该文件，再选择「附带当前文档」。',
+      '在「设置 → AI 助手 → 对话」可为新对话选择自动关联当前文档、所在工作区或不自动关联。关联不会自动发送正文。输入框默认不附带正文，可改选选区、全文或知识库。',
+      '从时钟进入对话管理中心，按关键词定位消息，或批量归档、导出和恢复。分支只复制所选轮及之前的问答。',
+      '在设置中管理 AI 记忆。默认仅手动保存，可限制文档、工作区、会话和模型。导入的记忆需编辑确认后启用。',
+      '上下文超出预算可压缩为摘要。AI 压缩和智能标题可能计费。切换服务前请核对地址与问答范围。'],
     ['知识库','添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。',
       '点击顶部书架图标新建知识库，选择工作区、目录或文件。保存后自动更新本地索引。暂停后可继续，删除知识库不会删除文件。',
       '在 AI 助手选择知识库和检索范围。普通问答发送检索片段，深度分析分批发送所选文档。点击回答中的编号查看原文。',
       '在设置的网络与隐私中选择内网模式，按行填写允许的服务来源。离线模式仅允许本机服务。'],
     ['历史版本',tip,
-      '点击时钟为单个文件启用历史版本。在独立标签页对比修改、恢复段落或找回图片。',
-      '记录范围可选全部关闭、仅手动开启的文档、指定工作区或所有文档。选择工作区后勾选目录，点击保存。所有文档包括临时文件。',
-      '在文件菜单中排除敏感文档。排除优先于所有记录范围，已有历史会保留。',
+      '点击编辑区底部的版本信息、顶部时钟或按 Ctrl+Alt+H 查看历史版本。',
       '在设置的历史版本页查看用量和分类。点击管理存储空间，查看各文档独占的空间，按日期清理或管理回收站。',
-      '默认合并一分钟内的连续保存，每五分钟为未保存修改记录草稿。可在设置中调整。暂停期间仍能手动创建版本。',
+      '默认合并一分钟内的连续保存，每五分钟为未保存的修改记录草稿。可在设置中调整。',
       '选择版本后可对比当前内容或另一个版本。按 F7 跳到下一处。勾选变化并恢复，确认后再保存。图片默认恢复为副本。',
-      '在历史中心管理暂停或缺失的文件、清理空间。通过文件设置备份 ZIP，再从历史中心导入。',privacy],
+      '在历史版本页的「管理版本」中备份 ZIP，从历史中心导入。',privacy],
     ['备份',migrationTip,filesTip,configurationTip,historyTip,chatsTip,indexTip,passwordTip,'合并历史并跳过重复版本，不会覆盖原文件。'],
     ['快捷键'],
   ];
@@ -165,7 +173,7 @@ export function SettingsDialog({page, setPage, close, ...props}) {
         <button data-page="tour" disabled={busy} onClick={() => setPage('tour')}><Compass size={16}/>{t('重新查看引导')}</button>
       </nav>
       <section>
-        <header><h2>{t(pages[page][0])}{page === 'guide' && <small className="manual-version">v{version}</small>}</h2>
+        <header><h2>{t(pages[page][0])}<Help key={page} name={pages[page][0]}/>{page === 'guide' && <small className="manual-version">v{version}</small>}</h2>
           <button className="icon-btn" disabled={busy} aria-label={t('关闭')} onClick={close}><X size={18}/></button>
         </header>
         <div key={page} className="settings-content">
@@ -173,7 +181,8 @@ export function SettingsDialog({page, setPage, close, ...props}) {
           {page === 'network' && <NetworkSettings/>}
           {page === 'backup' && <BackupSettings prefs={props.prefs} data={props.historyData} restored={props.restored} backupInput={props.backupInput}
             busy={busy} setBusy={setBusy} openHistory={id=>{close();props.openHistory(id);}}/>}
-          {page === 'history' && <HistorySettings workspaces={props.workspaces} open={id=>{close();props.openHistory(id);}}/>}
+          {page === 'history' && <HistorySettings open={id=>{close();props.openHistory(id);}}/>}
+          {page==='memory'&&props.ai&&<MemorySettings c={props.c}/>}
           {page === 'ai' && <AISettings key={!!props.ai} config={props.ai} onSave={props.saveAI}/>}
           {page === 'guide' && <Manual/>}
           {page === 'about' && <div className="about-app">

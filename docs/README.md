@@ -9,6 +9,7 @@
 | 0.2.0 | [智能写作](ai-0.2.0.md) | `5f5a441` | ai |
 | 0.3.0 | [智能编辑](ai-0.3.0.md) | `c0e5eef` | ai、preferences |
 | 0.4.0 | [本地知识库](knowledge-0.4.0.md) | `b09fbb5` | knowledge、test-knowledge-core.mjs |
-| 0.4.1 | [文件历史与迁移](history-0.4.1.md) | `dev-ai-0-4-1` | history、backup、test-history-core.mjs |
+| 0.4.1 | [文件历史与迁移](history-0.4.1.md) | `8ecc66a` | history、backup、test-history-core.mjs |
+| 0.4.2 | [AI 会话与记忆](conversations-0.4.2.md) | `dev-ai-0-4-2` | ai、test-conversations.mjs、backup |
 
 在应用根目录运行 `npm test` 验证当前版本，历史版本差异需对照对应提交。测试使用隔离数据和回环模型服务，不涉及真实云模型计费。Windows 本地回归不代表其他架构已实机验证。每次升版先建立对应设计页，在本表登记，更新手册、示例、截图和测试，再按[版本清单](../addVersion.md)核对。

@@ -12,15 +12,8 @@
 .hist progress {width:100%;}
 .hst-settings,.hst-clean {display:grid;gap:12px;min-width:0;}
 .hst-settings {grid-template-columns:minmax(0,1fr);}
-.hst-scope {display:grid;gap:9px;min-width:0;}
-.hst-modes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
-.hist .hst-modes button[data-scope] {display:flex;padding:9px 12px;gap:9px;justify-content:flex-start;white-space:normal;text-align:left;border:1px solid var(--border);border-radius:8px;}
-.hst-modes button svg {flex-shrink:0;}
-.hist .hst-modes button[aria-pressed=true] {color:var(--accent);border-color:var(--accent);background:var(--accent-soft);font-weight:600;}
-.hst-roots,.hst-exclusions[open] {max-height:165px;overflow:auto;background:var(--panel-alt);border-radius:9px;padding:5px 10px;}
-.hst-roots label {padding:5px 0;cursor:pointer;}
-.hst-roots span,.hst-exclusions div span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.hst-roots small {display:block;overflow:hidden;text-overflow:ellipsis;}
+.hst-exclusions[open] {max-height:165px;overflow:auto;background:var(--panel-alt);border-radius:9px;padding:5px 10px;}
+.hst-exclusions div span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .hst-exclusions summary {font-size:12px;}
 .hst-exclusions svg {vertical-align:middle;}
 .hst-exclusions div {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;}
@@ -33,7 +26,7 @@
 .hst-meter.compact {border:0;border-radius:0;padding:8px 14px;gap:6px;border-bottom:1px solid var(--border);}
 .hst-meter[data-level=high] {--meter:var(--warning);}
 .hst-meter[data-level=full] {--meter:var(--error);}
-.hst-meter-title,.hst-meter-title span,.hst-alert,.hst-legend span {display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.hst-meter-title,.hst-meter-title > span,.hst-alert,.hst-legend span {display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
 .hst-meter-title {justify-content:space-between;font-variant-numeric:tabular-nums;}
 .hst-meter-title>span {color:var(--text-muted);}
 .hst-meter-title strong {color:var(--text);font-size:15px;}
@@ -57,7 +50,7 @@
 .hst-entry:first-child {color:var(--text-muted);background:var(--panel-alt);position:sticky;top:0;}
 .hst-entry span:first-child {text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
 .hist .hst-select {flex-wrap:wrap;}
-.hist .hst-select span {flex:1;}
+.hist .hst-select > span {flex:1;}
 .hist .hst-select select {width:116px;}
 .hist .hopts .hst-select input {margin-left:0;}
 .hist-modal:has(.hst-table,.hmini-diff) {width:min(760px,92vw);}

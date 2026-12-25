@@ -83,7 +83,7 @@ async function test() {
   await run('node("学习资料").click()');
   await until('!!node("导读.md")');
   await menu();
-  assert.deepEqual(await run('all(".workspace-tree .node-menu-item").map(el=>el.textContent.trim())'),['新建文件','新建目录','重命名','打开所在位置','添加到知识库','删除工作区']);
+  assert.deepEqual(await run('all(".workspace-tree .node-menu-item").map(el=>el.textContent.trim())'),['新建文件','新建目录','重命名','打开所在位置','添加到知识库','为此工作区新建对话','查看此工作区的对话','AI 记忆','删除工作区']);
   await submit('新建文件','已有.md',true);
   assert.equal(await fs.readFile(path.join(workspace,'已有.md'),'utf8'),'不能覆盖');
   await menu();
@@ -117,6 +117,26 @@ async function test() {
   await menu();
   await capture('workspace');
   await run('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true})); true');
+  await until('!q(".node-menu")');
+  // Constrain the viewport so even the shorter folder and workspace menus overflow.
+  const size=win.getContentSize();
+  win.setContentSize(1100,240);
+  await until('innerHeight<=250 && q(".workspace-tree").scrollHeight>q(".workspace-tree").clientHeight');
+  for(const selector of ['q(".workspace-root")','node("学习资料")','node("导读.md")']) {
+    await menu(selector);
+    assert.ok(await run('q(".node-menu").scrollHeight>q(".node-menu").clientHeight'),selector);
+    assert.equal(await run('getComputedStyle(q(".node-menu")).overscrollBehaviorY'),'contain');
+    await run('q(".node-menu").scrollTop=q(".node-menu").scrollHeight');
+    await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    assert.ok(await run('q(".node-menu")?.scrollTop>0 && q(".node-menu").getBoundingClientRect().bottom<=innerHeight'),selector);
+    await run('q(".workspace-tree").scrollTop=20');
+    await until('!q(".node-menu")');
+    await run('q(".workspace-tree").scrollTop=0');
+    await run('new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))');
+  }
+  win.setContentSize(...size);
+  await until('innerHeight>500');
+  console.log('Independent menu scrolling and dismissal on tree scroll passed');
   await run(`
     window.listing = name => node(name)?.parentElement.nextElementSibling;
     window.hasChild = (dir, name) => Array.from(listing(dir)?.querySelectorAll('.tree-name') || []).some(n=>n.textContent===name);

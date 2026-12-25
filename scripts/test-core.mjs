@@ -15,6 +15,21 @@ import {createServer} from 'node:http';
 import {setTimeout as wait} from 'node:timers/promises';
 import {requestAI} from '../src/main/ai-client.js';
 import {answerStream} from '../src/main/ai-stream.js';
+import {effortOptions,ollamaLevels} from '../src/shared/ai-effort.js';
+
+test('Reasoning controls keep defaults and use only supported provider options',()=>{
+  assert.deepEqual(effortOptions('compatible',''),{});
+  assert.deepEqual(effortOptions('compatible','off'),{});
+  assert.deepEqual(effortOptions('compatible','xhigh'),{reasoning_effort:'xhigh'});
+  assert.deepEqual(effortOptions('ollama','off'),{think:false});
+  assert.deepEqual(effortOptions('ollama','on'),{think:true});
+  assert.deepEqual(effortOptions('ollama','high'),{think:'high'});
+  assert.deepEqual(effortOptions('ollama','unexpected'),{});
+  assert.deepEqual(ollamaLevels(),[]);
+  assert.deepEqual(ollamaLevels({values:['high']}),[]);
+  assert.deepEqual(ollamaLevels({values:[true,false]}),['off','on']);
+  assert.deepEqual(ollamaLevels({values:['high','low','invalid','medium']}),['low','medium','high']);
+});
 
 test('Leading think tags may split at any character, but literal Markdown remains intact',()=>{
   const body = ' \n<THINK>片段一 < 2</think>\n<think>片段二</think>\n答案 `<think>`';

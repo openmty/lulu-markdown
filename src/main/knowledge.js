@@ -67,7 +67,7 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
     return result;
   }
   ipcMain.handle('lulu:knowledge',async(event,action,input={})=>{
-    if (!trusted(event)) return {ok:false};
+    if (!trusted(event)||action==='restored') return {ok:false};
     try {
       if (action==='pick') {
         const directory=input.kind==='folder';
@@ -89,7 +89,7 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
       }
       if (action==='save') {
         const prior=input.id && (await call('list')).find(item=>item.id===input.id);
-        input.sources=await authorize(input.sources,prior?.sources);
+        input.sources=await authorize(input.sources,prior?.detached?[]:prior?.sources);
       }
       const value=await call(action,input);
       if (action==='list') for (const item of value) item.progress=progress.get(item.id);
@@ -102,4 +102,9 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
   // No database or worker on first launch until a user opens the library.
   fs.access(file).then(open).catch(()=>{});
   app.on('will-quit',()=>{void worker?.terminate();});
+  return async ids=>{
+    if(ids)return call('restored',{ids});
+    await call('list');
+    if(progress.size&&[...progress.values()].some(p=>!p.error))throw Error('知识库正在索引，请稍后重试');
+  };
 }

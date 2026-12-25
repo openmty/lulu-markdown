@@ -28,6 +28,14 @@ if (process.argv.includes('--init')) {
     issues.push('所选开发分支 ' + branch + ' 与应用版本 ' + version + ' 不匹配');
   }
   const lock = JSON.parse(read('package-lock.json'));
+  const designs=read('docs/README.md');
+  for(const [,number] of sections) {
+    const row=designs.split(/\r?\n/).find(line=>line.startsWith('| '+number+' |'));
+    const file=row?.match(/\]\(([\w.-]+\.md)\)/)?.[1];
+    try {
+      if(!file||!read('docs/'+file).split('\n')[0].includes(number))throw Error();
+    } catch {issues.push('请在 docs/README.md 登记 '+number+' 的设计文档并核对页标题');}
+  }
   if (lock.version !== version || lock.packages[''].version !== version) {
     issues.push('package-lock.json 与 package.json 的版本不一致');
   }

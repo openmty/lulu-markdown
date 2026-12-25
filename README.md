@@ -20,7 +20,7 @@
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
-**[v0.4.1](CHANGELOG.md) 开发预览** · 为单篇 Markdown 开启本地历史版本，在独立标签页对比未保存的修改，找回一段文字或一张旧图。正式下载以发布页为准。
+**[v0.4.1](CHANGELOG.md) 开发预览** · 在独立标签页对比历史版本，找回一段文字或一张旧图。换电脑时，一份加密备份就能带走工作区、设置、版本历史、聊天记录和知识库索引。正式下载以发布页为准。
 
 ## 从查找资料到导出文档
 
@@ -77,7 +77,11 @@
 
 <a href=".github/screenshots/zh-CN/history-storage.png"><img src=".github/screenshots/zh-CN/history-storage.png" alt="历史占用条、各类资源占用和按文档统计的可释放空间" width="78%"></a>
 
-默认合并一分钟内的连续保存，每五分钟为未保存的修改记录草稿。本地图片按内容去重，远程图片仅保留网址。历史中心可以查看占用、找回缺失文件、导入和备份 ZIP。历史保存在本机，未加密，请妥善保管备份。 [查看历史版本使用指南](docs/history-0.4.1.md)。
+默认合并一分钟内的连续保存，每五分钟为未保存的修改记录草稿。本地图片按内容去重，远程图片仅保留网址。本机历史和单文件 ZIP 未加密。
+
+**换电脑时怎样迁移数据？** 保存文档后，在「设置 → 备份」点击「一键全部导出」。把加密的 `.lulu-all` 文件带到新电脑，点「一键全部导入」，输入密码并选择恢复位置。Lulu MD 会新建目录，更新随包迁移的历史记录和知识库路径。五类数据也可以分别导入或导出。请单独保管密码。[查看各类备份的范围和限制](docs/history-0.4.1.md#历史中心与迁移)
+
+<a href=".github/screenshots/zh-CN/backup.png"><img src=".github/screenshots/zh-CN/backup.png" alt="在备份页一键迁移全部数据，或单独备份工作区、设置、历史、聊天和知识库索引" width="78%"></a>
 
 ## 下载与安装
 
@@ -160,6 +164,8 @@ npm run dev
 
 ### 从哪里开始读代码
 
+[版本设计索引](docs/README.md) 按版本列出交互、数据边界和验收场景。
+
 Lulu MD 使用 Electron 访问本地文件，React 构建界面。正文模式用 [markdown-it](src/renderer/html-to-markdown.js) 渲染 Markdown，源码模式使用 CodeMirror 6。
 
 | 想改什么 | 入口 |
@@ -189,6 +195,7 @@ npm run test:search           # 搜索范围、内容匹配和结果定位
 npm run test:ai               # 本机模拟模型、补全、审阅、多文档、图片与图表
 npm run test:knowledge        # 离线检索、索引同步、引用跳转、分批分析与网络限制
 npm run test:history          # 版本管理、分块恢复、图片与历史中心
+npm run test:backup           # 跨用户目录导出、导入和重启验证
 npm run test:performance      # 大文档输入延迟和保存内容校验
 ```
 

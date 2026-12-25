@@ -7,6 +7,9 @@ import {capture,currentMedia,installImages,toData,sha,putResource,rewrite,relati
 import {compare} from '../shared/history-diff.js';
 import {readDocument,replaceFile} from './document-io.js';
 import {writeArchive,readArchive} from './history-archive.js';
+import {absolute,documentPath,exportHistory,importHistory} from './history-backup.js';
+import {validate} from './backup-file.js';
+import {exportMigration,importMigration} from './migration.js';
 
 const day=86400000;
 const defaults={scope:'manual',roots:[],save:true,merge:60,draft:5,days:90,trashDays:30,quota:5120,external:true,watchImages:true,ai:true,cleanup:true};
@@ -15,14 +18,14 @@ const same=(a,b)=>key(a)===key(b);
 const contains=(root,file)=>same(root,file)||key(file).startsWith(key(root).replace(/[\\/]$/,'')+path.sep);
 const markdown=file=>typeof file==='string'&&path.isAbsolute(file)&&/\.(md|markdown|mdx)$/i.test(file);
 const imageKey=images=>sha(JSON.stringify(images.map(i=>[i.src,i.hash])));
-const protectedVersion=v=>!!(v.name||v.star||v.kind==='manual'||v.kind==='initial');
+const protectedVersion=v=>!!(v.name||v.note||v.star||v.kind==='manual'||v.kind==='initial');
 const summary=v=>({...v,images:undefined,count:v.images.length,missing:v.images.filter(i=>i.missing).length});
 const identity=p=>{const s=fs.statSync(p,{bigint:true});return s.dev+'-'+s.ino;};
 function settings(input,global=false) {
   const value={};
   if(global) {
     if(['off','manual','workspaces','all'].includes(input.scope))value.scope=input.scope;
-    if(Array.isArray(input.roots))value.roots=[...new Map(input.roots.filter(r=>typeof r==='string'&&path.isAbsolute(r)).map(r=>[key(r),path.resolve(r)])).values()];
+    if(Array.isArray(input.roots))value.roots=[...new Map(input.roots.filter(absolute).map(r=>[key(r),r])).values()];
   }
   for(const [k,v] of Object.entries(defaults)) {
     if(['roots','scope'].includes(k))continue;
@@ -77,19 +80,26 @@ export class HistoryStore {
       this.excluded.delete(id);
     }
   }
-  configure(fields) {
+  configure(fields,files=[],inTransaction=false) {
     const next={...this.config,...fields};
-    this.tx(()=>{
+    const excluded=new Map(this.excluded);
+    const apply=()=>{
+      for(const file of files) {
+        excluded.set(key(file),file);
+        this.db.prepare('INSERT OR REPLACE INTO exclusions VALUES(?,?)').run(key(file),file);
+      }
       for(const d of this.docs()) {
-        if(d.deleted||!!this.blocked(d)===!!this.blocked(d,next))continue;
+        if(d.deleted||!!this.blocked(d)===!!(this.blocked(d,next)||excluded.has(key(d.path))))continue;
         // Switching policy must not backfill edits made while recording was disabled.
         d.rebase=true;
         this.watched.delete(d.id);
         this.put(d);
       }
       this.db.prepare('INSERT OR REPLACE INTO config VALUES(1,?)').run(JSON.stringify(next));
-    });
+    };
+    if(inTransaction)apply();else this.tx(apply);
     this.config=next;
+    this.excluded=excluded;
   }
   async firstEdit(p) {
     if(!this.auto(p.path)||this.excluded.has(key(p.path))||this.find(p.path))return;
@@ -214,7 +224,7 @@ export class HistoryStore {
       const vs=this.versions(d.id), buckets=new Set(),{days,trashDays}={...this.config,...d.options};
       const expired=d.deleted&&(scope==='trash'||(trashDays&&now-d.deleted>trashDays*day));
       if(d.deleted&&!expired)continue;
-      const important=v=>v.star||v.kind==='manual'||(v.name&&!(v.kind==='initial'&&v.name==='V1.0'));
+      const important=v=>v.note||v.star||v.kind==='manual'||(v.name&&!(v.kind==='initial'&&v.name==='V1.0'));
       if(expired&&((scope==='trash'&&includeProtected)||!vs.some(important))) {
         trash.push(d.id);continue;
       }
@@ -253,7 +263,7 @@ export class HistoryStore {
       if(unchanged&&!force&&last) {delete d.error;this.put(d);return last;}
     }
     if(!force&&last?.hash===hash&&imageKey(last.images)===pic) {
-      if(kind==='draft'&&last.kind==='draft')d.pending=last.id;
+      if(kind==='draft')d.pending=d.disk===hash?null:last.id;
       delete d.error;this.put(d);return last;
     }
     const merge=kind==='save'&&last?.kind==='save'&&!protectedVersion(last)&&!last.note&&
@@ -316,7 +326,7 @@ export class HistoryStore {
     if(!fs.existsSync(d.path)&&identity(file)===d.identity)return file;
   }
   async check(d,confirmed=false,poll=false) {
-    if(d.deleted) return;
+    if(d.deleted||!path.isAbsolute(d.path)||d.unavailable&&/^[\\/]{2}/.test(d.path)) return;
     if(poll&&!d.missing&&(d.state!=='active'||this.blocked(d))&&fs.existsSync(d.path))return;
     if(!fs.existsSync(d.path)) {
       let file;
@@ -356,6 +366,31 @@ export class HistoryStore {
   }
 
   async run(action,p={}) {
+    if(action==='backup:pack')return exportMigration(this,p);
+    if(action==='backup:unpack') {
+      const result=await importMigration(this,p,settings,key);
+      if(result.history)await this.reconnect();
+      return result;
+    }
+    if(action==='backup:export')return exportHistory(this,p);
+    if(action==='backup:import') {
+      const result=await importHistory(this,p,settings,key);
+      await this.reconnect();
+      return result;
+    }
+    if(action==='backup:settings') {
+      const excluded=new Set(this.excluded.values());
+      for(const d of this.docs())if(!d.deleted&&d.state==='off')excluded.add(d.path);
+      return {config:this.config,excluded:[...excluded]};
+    }
+    if(action==='backup:configure') {
+      const {config,excluded}=p;
+      const clean=settings(config,true);
+      validate(Object.keys(defaults).every(k=>JSON.stringify(clean[k])===JSON.stringify(config[k])&&k in clean)
+        &&Array.isArray(excluded)&&excluded.every(documentPath));
+      this.configure(clean,excluded);
+      return;
+    }
     if(action==='list') return this.list();
     if(action==='firstEdit')return this.firstEdit(p);
     if(action==='unmount') {
@@ -609,6 +644,11 @@ export class HistoryStore {
     throw Error('操作不可用');
   }
 
+  async reconnect() {
+    for(const d of this.docs())if(d.missing&&d.rebase&&!d.deleted) {
+      try {await this.check(d);} catch { /* Keep the history available for manual relinking. */ }
+    }
+  }
   async importArchive(p) {
     const {manifest:m,contents,blobs}=await readArchive(p.source);
     if(sha(JSON.stringify(m))!==p.digest) throw Error('历史数据校验失败');

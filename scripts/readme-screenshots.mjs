@@ -259,6 +259,9 @@ async function capture() {
   await click('.hst-settings .hrow button');
   await until('all("button.hst-entry").length===4');
   await shot('history-storage','.settings-dialog');
+  await click('[data-page=backup]');
+  await until('all(".backup-list [data-backup]").length===12');
+  await shot('backup','.settings-dialog');
   await click('.settings-dialog header button');
 
   await theme('dracula');
@@ -307,7 +310,10 @@ async function capture() {
   await shot('mermaid','.diagram-editor');
   const folder = path.join(root,'.github/screenshots',locale);
   await fs.mkdir(folder,{recursive:true});
-  for (const [name,data] of shots) await fs.writeFile(path.join(folder,name+'.png'),data);
+  for (const [name,data] of shots) {
+    if(process.argv.includes('--settings-only')&&!['themes','guide','history-scope','history-storage','backup'].includes(name))continue;
+    await fs.writeFile(path.join(folder,name+'.png'),data);
+  }
 }
 
 const timer = setTimeout(()=>app.exit(3),75000);

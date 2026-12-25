@@ -3,7 +3,8 @@ import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, Chevr
 import { AISettings } from './ai-settings.js';
 import { NetworkSettings } from './knowledge.js';
 import { ShieldCheck } from 'lucide-react';
-import { History } from 'lucide-react';
+import { History, HardDriveDownload } from 'lucide-react';
+import { BackupSettings, configurationTip, historyTip, migrationTip, passwordTip, filesTip, chatsTip, indexTip } from './backup-settings.js';
 import { tip,privacy } from './history-ui.js';
 import { HistorySettings } from './history-storage.js';
 import { version, license } from '../../package.json';
@@ -11,7 +12,8 @@ import { t, locales } from '../shared/i18n.js';
 import { themes } from './preferences.js';
 
 const pages = {
-  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], network:['网络与隐私',ShieldCheck], history:['历史版本',History], guide:['使用手册', BookOpen], about:['关于', Info],
+  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], network:['网络与隐私',ShieldCheck], history:['历史版本',History],
+  backup:['备份',HardDriveDownload], guide:['使用手册', BookOpen], about:['关于', Info],
 };
 
 const tips = {
@@ -21,7 +23,7 @@ const tips = {
   write: '选中文字后使用工具栏设置格式。还可以插入链接、图片、代码块、表格、公式和图表。',
   mode: '在正文中直接编辑，或点击右侧按钮切换到 Markdown 源码。切换时会同步选区。',
   export: '保存源文件，或导出 PDF 和 DOCX。点击 DOCX 旁的箭头选择公式格式。',
-  settings: '点击齿轮切换语言和皮肤，或重新查看引导。按 F1 可随时打开使用手册。',
+  settings: '点击齿轮切换语言和皮肤，或在「备份」中一键迁移全部数据。按 F1 可随时打开使用手册。',
   ai:'在设置中启用 AI 助手。选中文字润色，或打开侧栏审阅全文、引用文档和识别图片。写入前可预览。',
 };
 
@@ -117,6 +119,7 @@ function Manual() {
       '默认合并一分钟内的连续保存，每五分钟为未保存修改记录草稿。可在设置中调整。暂停期间仍能手动创建版本。',
       '选择版本后可对比当前内容或另一个版本。按 F7 跳到下一处。勾选变化并恢复，确认后再保存。图片默认恢复为副本。',
       '在历史中心管理暂停或缺失的文件、清理空间。通过文件设置备份 ZIP，再从历史中心导入。',privacy],
+    ['备份',migrationTip,filesTip,configurationTip,historyTip,chatsTip,indexTip,passwordTip,'合并历史并跳过重复版本，不会覆盖原文件。'],
     ['快捷键'],
   ];
   const samples = {
@@ -149,24 +152,27 @@ function useModal() {
 
 export function SettingsDialog({page, setPage, close, ...props}) {
   const ref = useModal();
-  return <dialog ref={ref} className="settings-dialog" onCancel={close} aria-label={t('设置')}
-      onClick={e => { if (e.target === ref.current) close(); }}>
+  const [busy,setBusy]=useState(false);
+  return <dialog ref={ref} className="settings-dialog" onCancel={e=>busy?e.preventDefault():close()} aria-label={t('设置')}
+      onClick={e => { if (!busy&&e.target === ref.current) close(); }}>
     <div className="settings-layout">
       <nav aria-label={t('设置')}>
         <h2>{t('设置')}</h2>
         {Object.entries(pages).map(([id,[name,Icon]]) =>
-          <button key={id} data-page={id} onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
+          <button key={id} data-page={id} disabled={busy} onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
             <Icon size={16}/>{t(name)}
           </button>)}
-        <button data-page="tour" onClick={() => setPage('tour')}><Compass size={16}/>{t('重新查看引导')}</button>
+        <button data-page="tour" disabled={busy} onClick={() => setPage('tour')}><Compass size={16}/>{t('重新查看引导')}</button>
       </nav>
       <section>
         <header><h2>{t(pages[page][0])}{page === 'guide' && <small className="manual-version">v{version}</small>}</h2>
-          <button className="icon-btn" aria-label={t('关闭')} onClick={close}><X size={18}/></button>
+          <button className="icon-btn" disabled={busy} aria-label={t('关闭')} onClick={close}><X size={18}/></button>
         </header>
         <div key={page} className="settings-content">
           {page === 'appearance' && <Appearance {...props}/>}
           {page === 'network' && <NetworkSettings/>}
+          {page === 'backup' && <BackupSettings prefs={props.prefs} data={props.historyData} restored={props.restored} backupInput={props.backupInput}
+            busy={busy} setBusy={setBusy} openHistory={id=>{close();props.openHistory(id);}}/>}
           {page === 'history' && <HistorySettings workspaces={props.workspaces} open={id=>{close();props.openHistory(id);}}/>}
           {page === 'ai' && <AISettings key={!!props.ai} config={props.ai} onSave={props.saveAI}/>}
           {page === 'guide' && <Manual/>}

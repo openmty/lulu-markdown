@@ -131,7 +131,7 @@ export function AIPanel(props) {
 }
 
 function Conversation({config,open,setOpen,configure,profile,switchProfile,editor,tab,tabs,mode,show,reveal,
-  knowledgeRequest,consumed,openLibrary,openSource}) {
+  knowledgeRequest,consumed,openLibrary,openSource,chatRef}) {
   const [turns,setTurns] = useState([]);
   const [target,setTarget] = useState(null);
   const [selection,setSelection] = useState(null);
@@ -152,7 +152,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   const [diff,setDiff] = useState(false);
   const [valid,setValid] = useState(false);
   const [pending,setPending] = useState(null);
-  const [syncing,setSyncing] = useState(config.remember);
+  const [syncing,setSyncing] = useState(!!(config.remember||profile.imported));
   const request = useAIRequest();
   const attachments = useAttachments(tabs,request.setError,() => { if (action === 'ask' && !input.trim()) setAction('ocr'); });
   const {docs,images} = attachments;
@@ -161,6 +161,13 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   const composer = useRef();
   const latest = turns.at(-1);
   const busy = request.busy || syncing || attachments.loading || retrieving;
+  useEffect(()=>{
+    if(!chatRef)return;
+    chatRef.current=()=>({id:profile.id,busy,turns:turns.map(turn=>({
+      question:turn.question,answer:citedMarkdown(turn),isolated:!!(turn.refs||turn.isolated),
+    }))});
+    return ()=>{chatRef.current=null;};
+  },[chatRef,profile.id,busy,turns]);
   const active = target && tab && target.id === tab.id && target.value === tab.content;
   const selected = selection?.id === tab?.id && selection?.value === tab?.content && selection;
   const source = scope === 'selection' ? selected?.text : scope === 'document' ? tab?.content : '';
@@ -171,7 +178,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
     (!custom || input.trim() || custom.text.replaceAll('{{input}}','').trim());
 
   useEffect(() => {
-    if (!config.remember) return;
+    if (!config.remember&&!profile.imported) return;
     let disposed = false;
     window.lulu.ai('history',{profileId:profile.id}).then(result => {
       if (disposed) return;
@@ -183,10 +190,11 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
     return () => {disposed = true;};
   },[]);
   async function remember(items) {
-    if (!config.remember) return;
+    if (!config.remember&&(items.length||!profile.imported)) return;
     setSyncing(true);
     try {
-      const visible = items.filter(item=>!item.refs).slice(-6).map(({question,answer}) => ({question,answer}));
+      const regular=items.filter(item=>!item.refs);
+      const visible = (profile.imported?regular:regular.slice(-6)).map(({question,answer,isolated,archived}) => ({question,answer,isolated,archived}));
       const result = await window.lulu.ai('remember',{profileId:profile.id,turns:visible});
       if (!result.ok) request.setError(result.error);
     } catch {request.setError(t('请检查 AI 设置'));}
@@ -331,7 +339,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
     // Only visible prior prompts and replies are shared again. Attachments are
     // scoped to one turn, and never implicitly include a path or other files.
     if (context) messages[0].content+=' '+grounding;
-    for (const turn of context?[]:history.filter(t=>!t.refs).slice(-6)) {
+    for (const turn of context?[]:history.filter(t=>!t.refs&&!t.isolated).slice(-6)) {
       messages.push({role:'user',content:turn.question},{role:'assistant',content:turn.answer});
     }
     const references = !retry && docs.length ? '\n\nReference documents (JSON):\n'+
@@ -362,8 +370,8 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
       setValid(!code);
       setTarget(destination);
       // Drop older source snapshots; only the latest turn offers retry and apply.
-      const previous = history.map(({id,question,answer,usage,activity,refs,notice},index) => ({
-        id,question,answer,usage,refs,notice,activity:index >= history.length-5 ? activity : undefined,
+      const previous = history.map(({id,question,answer,usage,activity,refs,notice,isolated,archived},index) => ({
+        id,question,answer,usage,refs,notice,isolated,archived,activity:index >= history.length-5 ? activity : undefined,
       }));
       const next = [...previous,{id:job.id,spec,question:spec.question,answer,code,issues,usage,math:result.math,
         activity:job.activity,refs:context?.refs,notice:context?.notice}];
@@ -520,7 +528,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
           }}/>
         <div className="ai-send">
           <AttachmentTools items={attachments} tabs={tabs} busy={busy}/>
-          <small>{scope==='knowledge'?t('所选片段将发送给当前模型'):turns.some(x=>!x.refs) ? t('附带最近 {count} 轮问答',{count:Math.min(turns.filter(x=>!x.refs).length,6)}) : t('发送前可核对范围')}</small>
+          <small>{scope==='knowledge'?t('所选片段将发送给当前模型'):turns.some(x=>!x.refs&&!x.isolated) ? t('附带最近 {count} 轮问答',{count:Math.min(turns.filter(x=>!x.refs&&!x.isolated).length,6)}) : t('发送前可核对范围')}</small>
           {request.busy||retrieving ? <button className="btn" data-ai="stop" onClick={()=>{retrieval.current?.abort();request.stop();}}><Square size={13}/>{t('停止')}</button> :
             <button className="btn primary" data-ai="send" onClick={() => send()} disabled={!canSend}><ArrowUp size={15}/>{t('发送')}</button>}
         </div>

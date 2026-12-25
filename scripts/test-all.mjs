@@ -4,12 +4,12 @@ import {fileURLToPath} from 'node:url';
 import electron from 'electron';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const suites=['smoke','document-safety','open-files','workspace','toolbar','search','preferences','ai','knowledge','history','export','performance'];
+const suites=['smoke','document-safety','open-files','workspace','toolbar','search','preferences','ai','knowledge','history','backup','export','performance'];
 const failed=[];
 for (const suite of suites) {
   const file = suite==='smoke' ? 'smoke' : 'test-'+suite;
   console.log('\n[run]',suite);
-  const result=spawnSync(electron,['scripts/'+file+'.mjs'],{
+  const result=spawnSync(suite==='backup'?process.execPath:electron,['scripts/'+file+'.mjs'],{
     cwd:root,stdio:'inherit',windowsHide:true,timeout:240000,
   });
   if(result.status!==0){

@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.4.1](CHANGELOG.md) development preview** · Turn on local version history for individual Markdown files. Compare a snapshot with unsaved edits and bring back just one paragraph or an earlier image. Downloads point to the latest published release.
+**[v0.4.1](CHANGELOG.md) development preview** · Compare a snapshot with unsaved edits and bring back a paragraph or an earlier image. Move workspaces, settings, version histories, chats and knowledge indexes in one encrypted file. Downloads point to the latest published release.
 
 ## Explore the editor
 
@@ -77,7 +77,11 @@ Click the clock or press **Ctrl+Alt+H** to enable history for one file. Name a m
 
 <a href=".github/screenshots/en/history-storage.png"><img src=".github/screenshots/en/history-storage.png" alt="Storage meter, category breakdown and reclaimable space for each document" width="78%"></a>
 
-By default, repeated saves within a minute are grouped and unsaved changes get a draft every five minutes. Local images are stored by content. Remote images keep their URLs only. The history center manages storage, missing files and ZIP transfers. History is local and unencrypted. Keep backups private. [Version history guide in Chinese](docs/history-0.4.1.md).
+By default, repeated saves within a minute are grouped and unsaved changes get a draft every five minutes. Local images are stored by content. Remote images keep their URLs only. Local history and single-document ZIP files are unencrypted.
+
+**Moving to a new computer?** Save your work and choose **Settings → Backup → Export everything**. Transfer the encrypted `.lulu-all` file and keep the password separate. On the new computer, choose **Import everything**, enter the password and select a destination. Lulu MD restores files in a new folder and updates paths in version histories and knowledge bases. You can also export or import each of the five categories separately. [Migration guide in Chinese](docs/history-0.4.1.md#历史中心与迁移)
+
+<a href=".github/screenshots/en/backup.png"><img src=".github/screenshots/en/backup.png" alt="Full migration and separate backups for workspaces, settings, version histories, chats and knowledge indexes" width="78%"></a>
 
 ## Download and install
 
@@ -160,6 +164,8 @@ npm run dev
 
 ### Where to start in the code
 
+The [design index](docs/README.md) lists interactions, data boundaries and acceptance scenarios by version (in Chinese).
+
 Electron handles local files and React drives the UI. The visual editor renders Markdown with [markdown-it](src/renderer/html-to-markdown.js). Source mode uses CodeMirror 6.
 
 | Area | Entry points |
@@ -189,6 +195,7 @@ npm run test:search           # Search scopes, content and navigation
 npm run test:ai               # Local fixtures, completion, review, documents, images and diagrams
 npm run test:knowledge        # Offline search, syncing, citations, batched analysis and network controls
 npm run test:history          # Version history, partial restore, images and the history center
+npm run test:backup           # Export, restore to a new profile and restart
 npm run test:performance      # Large document input latency and save integrity
 ```
 

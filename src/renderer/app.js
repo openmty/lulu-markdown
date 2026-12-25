@@ -710,6 +710,8 @@ function App() {
     return ()=>window.removeEventListener('lulu-library',open);
   },[]);
   const [ai,setAI] = useState(null);
+  const chatRef=useRef(null);
+  const [chatRevision,refreshChats]=useState(0);
   const [aiOpen,setAIOpen] = useState(false);
   const { toast, show, clear: clearToast } = useToast();
   useEffect(() => {
@@ -902,7 +904,9 @@ function App() {
     setActiveTabId(tab.id);
     locate(tab);
   }, [documents, activeTabId, reveal, show]);
-  const openSource=row=>openFile(row.file,row.name,row.from==null?null:row);
+  const openSource=row=>row.file.startsWith('lulu-index://')
+    ?show(t('仅有索引快照。编辑知识库并选择本机来源后可恢复同步。'),'error')
+    :openFile(row.file,row.name,row.from==null?null:row);
 
   function applyClose(next, active = activeTabId) {
     setDocuments(next);
@@ -1079,7 +1083,7 @@ function App() {
 
   useEffect(() => {
     return api.onMenuAction(action => {
-      if (closeGuardOpen || exporting.current) return;
+      if (closeGuardOpen || exporting.current || document.querySelector('.backup-form[aria-busy=true]')) return;
       if (action !== 'guide' && document.querySelector('dialog[open]:not(.settings-dialog):not(.tour)')) return;
       if (['appearance','guide','about','tour'].includes(action)) {
         setSearchOpen(false);
@@ -1138,7 +1142,7 @@ function App() {
 
   useEffect(() => {
     const handler = (event) => {
-      if (exporting.current || event.isComposing || closeGuardOpen || document.querySelector('.kb-dialog')) return;
+      if (exporting.current || event.isComposing || closeGuardOpen || document.querySelector('.kb-dialog,.backup-form[aria-busy=true]')) return;
       if (event.key !== 'F1' && (insert || diagram || formula || document.querySelector('.tree-name-dialog'))) return;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -1389,7 +1393,7 @@ function App() {
           </div>
           </>}
         </div>
-        <AIPanel config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
+        <AIPanel key={chatRevision} chatRef={chatRef} config={ai} open={aiOpen} setOpen={setAIOpen} configure={() => setPage('ai')}
           knowledgeRequest={knowledgeRequest} consumed={()=>setKnowledgeRequest(null)}
           openLibrary={()=>setLibrary({})} openSource={openSource}
           switchProfile={active => setAI(current => ({...current,active}))}
@@ -1400,6 +1404,31 @@ function App() {
       {history.form&&<HistoryForm h={history}/>}
       {deleteHistory&&<HistoryDelete request={deleteHistory} answer={purge=>{askDelete(null);deleteHistory.resolve(purge);}}/>}
       {page && page !== 'tour' && <SettingsDialog page={page} setPage={setPage} prefs={prefs} change={change} close={closePage} openHistory={history.go} workspaces={workspaces}
+        historyData={history.data} backupInput={(kind,action)=>{
+          const extra={};
+          if(action==='export'&&(kind==='files'||kind==='all')) {
+            if(documents.some(d=>d.dirty))throw Error(t('请先保存所有已修改的文档'));
+            extra.temporary=temporaryFiles.map(tab=>({file:tab.path,closed:!!tab.closed,active:activeTabId===tab.id}));
+          }
+          if(kind==='all'||kind==='chats')extra.visible=chatRef.current?.();
+          return extra;
+        }} restored={async result=>{
+          if(result.prefs)change(result.prefs);
+          if(result.ai)setAI(result.ai);
+          if(result.turns!=null)refreshChats(n=>n+1);
+          if(result.files) {
+            const {mounted,loose}=result.files;
+            setWorkspaces(prev=>[...prev,...mounted]);setSidebarOpen(true);
+            const tabs=[];
+            for(const entry of loose) {
+              const path=entry.path,name=path.split(/[\\/]/).pop();
+              const file=!entry.closed&&await api.fsReadFile(path).catch(()=>null);
+              tabs.push(file?.ok?fileTab(path,name,file,true):closedTemporaryFile({path,name}));
+            }
+            if(tabs.length)restoreFiles(tabs,tabs[loose.findIndex(t=>t.active&&!t.closed)]||tabs.find(t=>!t.closed));
+          }
+          await history.refresh();
+        }}
         ai={ai} saveAI={config => {setAI(config); closePage(); show(t('已保存'),'success');}}/>}
 
       {library&&<KnowledgeDialog initial={library} workspaces={workspaces} close={()=>setLibrary(null)}

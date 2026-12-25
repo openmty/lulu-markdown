@@ -88,7 +88,7 @@ export function HistoryCleanup({d,refresh}) {
     } catch(e){info(e.message);}finally{wait(false);}
   }
   return <div className="hst-clean">
-    <small>{t('自动清理按小时、天、周逐步精简。保留命名、星标、待恢复草稿和最新版本。')}</small>
+    <small>{t('自动清理按小时、天、周逐步精简。保留命名、备注、星标、待恢复草稿和最新版本。')}</small>
     {!d?.deleted&&<div className="hrow">
       <input type="date" value={before} aria-label={t('清理此前记录')} onChange={e=>set(e.target.value)}/>
       <button className="btn" type="button" disabled={busy} onClick={()=>clean('ordinary')}>{t(before?'清理此前记录':'清理普通历史')}</button>
@@ -96,7 +96,7 @@ export function HistoryCleanup({d,refresh}) {
     </div>}
     {!d&&<div className="hrow">
       <button className="btn" disabled={busy} type="button" onClick={()=>clean('trash')}>{t('清理回收站')}</button>
-      <label><input type="checkbox" checked={includeProtected} onChange={e=>include(e.target.checked)}/>{t('包含命名和星标版本')}</label>
+      <label><input type="checkbox" checked={includeProtected} onChange={e=>include(e.target.checked)}/>{t('包含命名、备注和星标版本')}</label>
     </div>}
     {msg&&<small role="status">{msg}</small>}
   </div>;

@@ -35,7 +35,7 @@ export function registerHistory({getWindow,renderer}) {
   const save=async(filter,name)=>(await dialog.showSaveDialog(getWindow(),{filters:[filter],defaultPath:path.basename(name)})).filePath;
   ipcMain.handle('lulu:history',async(event,action,input={})=>{
     if(event.sender!==getWindow()?.webContents||event.senderFrame!==event.sender.mainFrame||
-      event.senderFrame.url!==pathToFileURL(renderer).href) return {ok:false};
+      event.senderFrame.url!==pathToFileURL(renderer).href||typeof action!=='string'||action.startsWith('backup:')) return {ok:false};
     try {
       const p={...input};
       delete p.target;delete p.source;
@@ -67,4 +67,9 @@ export function registerHistory({getWindow,renderer}) {
       return {ok:true,value:result.value};
     } catch(error) {return {ok:false,error:error.message};}
   });
+  return async(action,input)=>{
+    const {value,error}=await call('backup:'+action,input);
+    if(error)throw Error(error);
+    return value;
+  };
 }

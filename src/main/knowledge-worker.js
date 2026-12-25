@@ -67,6 +67,13 @@ function start(spec,rebuild=false) {
 async function run(action,input) {
   const {id}=input;
   switch (action) {
+    case 'restored':
+      for(const uid of input.ids) {
+        const item=store.library(uid);
+        notify(uid,null);
+        if(item.auto&&!item.detached)start(item);
+      }
+      break;
     case 'list': return store.list();
     case 'save': {
       const uid=store.save(input);
@@ -77,6 +84,7 @@ async function run(action,input) {
     case 'remove': cancel(id);store.remove(id);break;
     case 'pause': store.pause(id,true);cancel(id);break;
     case 'sync': case 'rebuild':
+      if(store.library(id).detached)throw Error('请先授权知识来源');
       store.pause(id,false);
       if (action==='rebuild') cancel(id);
       start(store.library(id),action==='rebuild');

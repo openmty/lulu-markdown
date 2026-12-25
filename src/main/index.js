@@ -9,6 +9,7 @@ import { registerOpenFiles } from './open-files.js';
 import { registerAI } from './ai.js';
 import { registerKnowledge } from './knowledge.js';
 import { registerHistory } from './history.js';
+import { registerBackup } from './backup.js';
 import { registerNetwork } from './network.js';
 import { allowed } from './network-policy.js';
 
@@ -152,17 +153,19 @@ if (!gotLock) {
   void app.whenReady().then(async () => {
     app.setAppUserModelId('com.lulu.md');
     app.setName(APP_NAME);
-    await registerNetwork({getWindow:()=>mainWindow,renderer:RENDERER_INDEX});
+    const context={getWindow:()=>mainWindow,renderer:RENDERER_INDEX};
+    const network=await registerNetwork(context);
     if (process.platform === 'darwin' && !isPackaged) {
       app.dock.setIcon(path.join(ICON_DIR, 'icon@2x.png'));
     }
     const getWorkspaces = await registerWorkspaceHandlers({ getWindow: () => mainWindow });
-    registerKnowledge({getWindow:()=>mainWindow,getWorkspaces,renderer:RENDERER_INDEX});
-    registerHistory({getWindow:()=>mainWindow,renderer:RENDERER_INDEX});
+    const knowledge=registerKnowledge({...context,getWorkspaces});
+    const history=registerHistory(context);
     registerFileTreeHandlers({ getWindow: () => mainWindow });
     registerSearchHandlers({ getWindow: () => mainWindow, getWorkspaces });
     registerExportHandlers({ getWindow: () => mainWindow });
-    registerAI({getWindow: () => mainWindow, renderer:RENDERER_INDEX});
+    const ai=registerAI(context);
+    registerBackup({...context,ai,network,history,knowledge,getWorkspaces});
     registerCloseGuardIpc();
     registerMenuDismissIpc();
     let language = 'zh-CN';

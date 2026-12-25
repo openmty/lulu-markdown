@@ -116,13 +116,19 @@ async function runTest() {
       body:section.textContent,
     }))`);
     const column=Object.keys(titles).indexOf(id)-1;
-    for (const key of ['临时文件','工作区','搜索','保存与冲突处理','保存与导出','AI 助手','知识库','历史版本','快捷键']) {
+    for (const key of ['临时文件','工作区','搜索','保存与冲突处理','保存与导出','AI 助手','知识库','历史版本','备份','快捷键']) {
       const label=column<0 ? key : messages[key][column];
       assert.ok(guide.some(section=>section.title===label),id+' '+label);
     }
     assert.match(guide[0].body,/UTF-8/);
     if (id==='en') assert.doesNotMatch(guide.map(s=>s.body).join(''),/\p{Script=Han}/u);
     await run('all(".manual details").forEach(el=>el.open=true)');
+    assert.ok(await run('q(".settings-content").scrollWidth <= q(".settings-content").clientWidth + 1'),id);
+    await click('[data-page=backup]');
+    await until('all(".backup-list button[data-backup]").length===12');
+    assert.ok(await run('q(".settings-content").scrollWidth <= q(".settings-content").clientWidth + 1'),id);
+    await click('[data-backup=settings-export]');
+    await until('!!q(".backup-form")');
     assert.ok(await run('q(".settings-content").scrollWidth <= q(".settings-content").clientWidth + 1'),id);
     await click('[data-page=appearance]');
     await until('!!q(".theme-list")');

@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.4.0](CHANGELOG.md) development preview** · Search a local knowledge base offline. Connect an existing chat model to ask questions across documents and follow citations to the original text. The download link points to the latest published release.
+**[v0.4.1](CHANGELOG.md) development preview** · Turn on local version history for individual Markdown files. Compare a snapshot with unsaved edits and bring back just one paragraph or an earlier image. Downloads point to the latest published release.
 
 ## Explore the editor
 
@@ -62,6 +62,22 @@
     </td>
   </tr>
 </table>
+
+## Restore a paragraph without losing newer edits
+
+Click the clock or press **Ctrl+Alt+H** to enable history for one file. Name a milestone with **Ctrl+Alt+S**. Open **Compare**, select the changes you want to undo, and restore them into the editor. Review the result before saving. On macOS use ⌘ instead of Ctrl.
+
+<a href=".github/screenshots/en/history.png"><img src=".github/screenshots/en/history.png" alt="Named snapshots and a side-by-side comparison with the current Markdown" width="100%"></a>
+
+**Want to protect a whole project?** Under **Settings → Version history**, choose **Selected workspaces**, check the projects and save. **All documents** also covers temporary files. The first edit saves the original. Browsing alone creates no versions. History is opt-in by default and can be turned off globally. File exclusions take priority in every mode.
+
+<a href=".github/screenshots/en/history-scope.png"><img src=".github/screenshots/en/history-scope.png" alt="Four recording modes and workspace selection" width="78%"></a>
+
+**Which documents take up the most space?** In Settings, open version history and choose **Manage storage**. The meter breaks usage down by document history, images, drafts and trash. Shared images count once. The reclaimable column shows only data unique to that document. The default limit is 5 GB. This example uses a custom limit.
+
+<a href=".github/screenshots/en/history-storage.png"><img src=".github/screenshots/en/history-storage.png" alt="Storage meter, category breakdown and reclaimable space for each document" width="78%"></a>
+
+By default, repeated saves within a minute are grouped and unsaved changes get a draft every five minutes. Local images are stored by content. Remote images keep their URLs only. The history center manages storage, missing files and ZIP transfers. History is local and unencrypted. Keep backups private. [Version history guide in Chinese](docs/history-0.4.1.md).
 
 ## Download and install
 
@@ -117,7 +133,7 @@ For a private deployment, choose **Settings → Network & privacy → Intranet**
 
 ### Development preview · AI assistant
 
-Run `dev-ai-0-4-0` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
+Run `dev-ai-0-4-1` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
 
 <img src=".github/screenshots/en/ai-review.png" width="100%" alt="Lulu MD showing two review suggestions beside a document about short links, with controls to locate, dismiss or accept each change">
 
@@ -172,6 +188,7 @@ npm run test:document-safety  # Unsaved changes, external edits and Save All
 npm run test:search           # Search scopes, content and navigation
 npm run test:ai               # Local fixtures, completion, review, documents, images and diagrams
 npm run test:knowledge        # Offline search, syncing, citations, batched analysis and network controls
+npm run test:history          # Version history, partial restore, images and the history center
 npm run test:performance      # Large document input latency and save integrity
 ```
 
@@ -192,7 +209,7 @@ npm run dist:mac -- --x64     # Intel Mac only
 npm run dist:mac -- --arm64   # Apple Silicon Mac only
 ```
 
-Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-0` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-1` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
 
 </details>
 

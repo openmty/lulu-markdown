@@ -1,10 +1,14 @@
-import { serialize } from './html-to-markdown.js';
+import { isDiagramCaret, serialize } from './html-to-markdown.js';
 
 // Match each visible text run only within its own serialized block. Moving
 // forward (including over links and images) disambiguates repeated phrases.
 function positions(host) {
   const runs = [];
   serialize(host, (block, raw, base) => {
+    if (isDiagramCaret(block)) {
+      runs.push({node:block, caret:true, start:base, end:base});
+      return;
+    }
     let cursor = 0;
     const skip = re => {
       const match = raw.slice(cursor).match(re);
@@ -80,6 +84,7 @@ export function readSelection(host, range) {
   }
   function offset(node, n) {
     const run = runs.find(r => r.node === node);
+    if (run?.caret) return run.start;
     if (run) return run.offsets?.[n] ?? run.start + n;
     const point = document.createRange();
     point.setStart(node,n);
@@ -95,6 +100,7 @@ export function revealSelection(host, {from, to}) {
   if (!runs.length) return;
   function point(pos, right) {
     const run = runs.find(r => right ? pos < r.end : pos <= r.end) || runs.at(-1);
+    if (run.caret) return [run.node, 0];
     if (run.atomic) {
       const after = pos >= run.end || (pos > run.start && !right);
       return [run.node.parentNode, Array.prototype.indexOf.call(run.node.parentNode.childNodes, run.node) + Number(after)];
@@ -109,7 +115,8 @@ export function revealSelection(host, {from, to}) {
   const selection = window.getSelection();
   selection.removeAllRanges();
   selection.addRange(range);
-  const first = range.getClientRects()[0] || range.startContainer.parentElement.getBoundingClientRect();
+  const start = range.startContainer;
+  const first = range.getClientRects()[0] || (start.nodeType === 1 ? start : start.parentElement).getBoundingClientRect();
   const box = host.getBoundingClientRect();
   host.scrollTop += first.top - box.top - (box.height-first.height)/2;
   const pre = range.startContainer.parentElement.closest('pre');

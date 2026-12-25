@@ -44,7 +44,7 @@ export function registerExportHandlers({ getWindow }) {
       const title = path.parse(sourcePath).name;
       report(5, t('正在解析 Markdown'));
       const markdown = typeof content === 'string' ? content : await fs.readFile(sourcePath, 'utf8');
-      const { html, tokens, missing } = await prepareExport({ markdown, title, sourcePath, workspacePath, format, report });
+      const { html, tokens, missing } = await prepareExport({ markdown, title, sourcePath, workspacePath, format, report, archived:params.archived });
       if (missing.length) return { ok:false, missing, error:t('请删除或修复无法载入的图片后再导出') };
       const label = format.toUpperCase();
       report(60, t('正在生成 {format}',{format:label}));
@@ -89,7 +89,7 @@ function inside(root, file) {
   return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
-async function prepareExport({ markdown, title, sourcePath, workspacePath, format, report }) {
+async function prepareExport({ markdown, title, sourcePath, workspacePath, format, report, archived }) {
   const md = require('markdown-it')({ linkify: true, html: true, breaks:true });
   // Preserve simple inline formatting (including the editor's underline
   // action), but never execute arbitrary HTML from a Markdown document.
@@ -120,7 +120,7 @@ async function prepareExport({ markdown, title, sourcePath, workspacePath, forma
   const root = workspacePath && inside(workspacePath, sourcePath) ? workspacePath : dir;
   report(15, t('正在嵌入图片'));
   const offset = markdown.slice(0,markdown.length-body.length).split('\n').length - 1;
-  const missing = await embedImages(tokens, root, dir, report, offset);
+  const missing = await embedImages(tokens, root, dir, report, offset, archived);
   if (missing.length) return { missing };
   const diagrams = tokens.filter(t => t.type === 'fence' && /^mermaid(?:\s|$)/i.test(t.info.trim()));
   if (diagrams.length) {

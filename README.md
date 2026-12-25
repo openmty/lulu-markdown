@@ -20,7 +20,7 @@
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
-**[v0.4.0](CHANGELOG.md) 开发预览** · [本地知识库](docs/knowledge-0.4.0.md)可以离线搜索一组文档。接上已有的内网聊天模型，还能跨文档提问，点击回答中的编号回到原文。正式下载以发布页为准。
+**[v0.4.1](CHANGELOG.md) 开发预览** · 为单篇 Markdown 开启本地历史版本，在独立标签页对比未保存的修改，找回一段文字或一张旧图。正式下载以发布页为准。
 
 ## 从查找资料到导出文档
 
@@ -62,6 +62,22 @@
     </td>
   </tr>
 </table>
+
+## 只找回一段原文，保留后续修改
+
+点击顶部时钟或按 **Ctrl+Alt+H**，为当前文件启用版本管理。重要节点可用 **Ctrl+Alt+S** 创建命名版本。进入「对比」，勾选需要找回的段落，恢复后在编辑区确认，再按保存。macOS 将 Ctrl 换成 ⌘。
+
+<a href=".github/screenshots/zh-CN/history.png"><img src=".github/screenshots/zh-CN/history.png" alt="独立历史标签页中按时间排列的命名版本，以及与当前内容的并排差异" width="100%"></a>
+
+**想自动保护整个项目？** 在「设置 → 历史版本 → 记录范围」选择「指定工作区」，勾选一个或多个工作区并保存。也可选择「所有文档」覆盖临时文件。首次编辑时自动保存修改前的原文，单纯浏览不会创建版本。默认仅手动开启，也可全部关闭。敏感文档可从文件菜单单独排除。
+
+<a href=".github/screenshots/zh-CN/history-scope.png"><img src=".github/screenshots/zh-CN/history-scope.png" alt="四种历史记录范围与工作区多选" width="78%"></a>
+
+**哪些文档占用空间最多？** 打开「设置 → 历史版本 → 管理存储空间」，查看文档、图片、草稿和回收站的占比。共享图片只统计一次，「可释放」一栏只计算该文档独占的内容。默认上限为 5 GB，图中示例使用自定义上限。
+
+<a href=".github/screenshots/zh-CN/history-storage.png"><img src=".github/screenshots/zh-CN/history-storage.png" alt="历史占用条、各类资源占用和按文档统计的可释放空间" width="78%"></a>
+
+默认合并一分钟内的连续保存，每五分钟为未保存的修改记录草稿。本地图片按内容去重，远程图片仅保留网址。历史中心可以查看占用、找回缺失文件、导入和备份 ZIP。历史保存在本机，未加密，请妥善保管备份。 [查看历史版本使用指南](docs/history-0.4.1.md)。
 
 ## 下载与安装
 
@@ -115,7 +131,7 @@ D -->|未找到| F(返回 404)
 
 ### 开发版预览 · AI 助手
 
-运行 `dev-ai-0-4-0` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
+运行 `dev-ai-0-4-1` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
 
 <img src=".github/screenshots/zh-CN/ai-review.png" width="100%" alt="Lulu MD 在短链接文档旁展示两条全文审阅建议，可定位、忽略或采纳。回复来自本机模拟服务">
 
@@ -172,6 +188,7 @@ npm run test:document-safety  # 未保存修改、外部冲突及批量保存
 npm run test:search           # 搜索范围、内容匹配和结果定位
 npm run test:ai               # 本机模拟模型、补全、审阅、多文档、图片与图表
 npm run test:knowledge        # 离线检索、索引同步、引用跳转、分批分析与网络限制
+npm run test:history          # 版本管理、分块恢复、图片与历史中心
 npm run test:performance      # 大文档输入延迟和保存内容校验
 ```
 
@@ -192,7 +209,7 @@ npm run dist:mac -- --x64     # 仅 Intel Mac
 npm run dist:mac -- --arm64   # 仅 Apple Silicon Mac
 ```
 
-升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。在 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) 手动选择 `dev-ai-0-4-0` 可并行构建四个平台的测试包。开发分支只产出构建文件，只有 `main` 可选择创建发布草稿。详见[发布指南](.github/RELEASE.zh-CN.md)。
+升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。在 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) 手动选择 `dev-ai-0-4-1` 可并行构建四个平台的测试包。开发分支只产出构建文件，只有 `main` 可选择创建发布草稿。详见[发布指南](.github/RELEASE.zh-CN.md)。
 
 </details>
 

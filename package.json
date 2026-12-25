@@ -1,7 +1,7 @@
 {
   "name": "lulu-markdown-editor",
   "productName": "Lulu MD",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Lulu MD - a fast, stable desktop Markdown/MDX editor built on Electron + React + the TinaCMS Markdown editor component.",
   "author": "lulu",
@@ -32,7 +32,8 @@
     "test:document-safety": "npm run build:app && electron scripts/test-document-safety.mjs",
     "test:workspace": "npm run build:app && electron scripts/test-workspace.mjs",
     "test:performance": "npm run build:app && electron scripts/test-performance.mjs",
-    "test:core": "node --test scripts/test-core.mjs scripts/test-knowledge-core.mjs",
+    "test:core": "node --test scripts/test-core.mjs scripts/test-knowledge-core.mjs scripts/test-history-core.mjs",
+    "test:history": "npm run build:app && electron scripts/test-history.mjs",
     "test:preferences": "npm run build:app && electron scripts/test-preferences.mjs",
     "dist": "node scripts/dist.mjs",
     "dist:win": "node scripts/dist.mjs --win",
@@ -52,6 +53,7 @@
     "emoji-regex": "^11.0.0",
     "esutils": "^2.0.3",
     "highlight.js": "^11.11.1",
+    "jszip": "^3.10.1",
     "katex": "^0.18.10",
     "lucide-react": "^0.424.0",
     "markdown-it": "^14.3.3",
@@ -82,7 +84,6 @@
     "@visimer/react": "^1.2.1",
     "electron": "45.1.0",
     "electron-builder": "^26.0.12",
-    "esbuild": "^0.28.2",
-    "jszip": "^3.10.1"
+    "esbuild": "^0.28.2"
   }
 }

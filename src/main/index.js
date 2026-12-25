@@ -8,6 +8,7 @@ import { registerWorkspaceHandlers } from './workspaces.js';
 import { registerOpenFiles } from './open-files.js';
 import { registerAI } from './ai.js';
 import { registerKnowledge } from './knowledge.js';
+import { registerHistory } from './history.js';
 import { registerNetwork } from './network.js';
 import { allowed } from './network-policy.js';
 
@@ -157,6 +158,7 @@ if (!gotLock) {
     }
     const getWorkspaces = await registerWorkspaceHandlers({ getWindow: () => mainWindow });
     registerKnowledge({getWindow:()=>mainWindow,getWorkspaces,renderer:RENDERER_INDEX});
+    registerHistory({getWindow:()=>mainWindow,renderer:RENDERER_INDEX});
     registerFileTreeHandlers({ getWindow: () => mainWindow });
     registerSearchHandlers({ getWindow: () => mainWindow, getWorkspaces });
     registerExportHandlers({ getWindow: () => mainWindow });

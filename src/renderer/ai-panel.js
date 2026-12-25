@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import MarkdownIt from 'markdown-it';
+import {protect} from './history-client.js';
 import {ArrowUp, Check, Copy, Download, GitCompare, Plus, RotateCcw, Settings, Sparkles, Square, X} from 'lucide-react';
 import {locales,t} from '../shared/i18n.js';
 import {diagram} from './preview-render.js';
@@ -262,7 +263,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
     setAction(key);
   }
 
-  function decide(issue,operation) {
+  async function decide(issue,operation) {
     const accept = operation === 'apply';
     if (operation !== 'dismiss') {
       const handle = editor.current;
@@ -272,6 +273,8 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
         return;
       }
       if (!accept) return reveal(handle,{range:issue.range,tab:tab.id,match:issue.original});
+      if(!latest.issues.some(i=>i.state==='applied')&&!await protect(tab,'ai','全文审阅')) return;
+      if(handle!==editor.current||handle.getValue()!==target.value) return;
       const value = target.value.slice(0,from)+issue.replacement+target.value.slice(to);
       handle.replaceRange(issue.range,issue.replacement);
       setTarget({...target,value,range:{from:0,to:value.length}});
@@ -377,7 +380,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
     setPending(null);
   }
 
-  function apply(replace) {
+  async function apply(replace) {
     const handle = editor.current;
     if (!active || !valid || handle?.getValue() !== target.value ||
         target.range.from < 0 || target.range.from > target.range.to || target.range.to > target.value.length) {
@@ -400,6 +403,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
       if (from && target.value[from-1] !== '\n') insert = '\n\n'+insert;
       if (to < target.value.length && target.value[to] !== '\n') insert += '\n\n';
     }
+    if(!await protect(tab,'ai',actions[latest.spec.action]?.[0])||handle!==editor.current||handle.getValue()!==target.value) return;
     handle.replaceRange({from,to},insert);
     setTarget(null);
     setDiff(false);

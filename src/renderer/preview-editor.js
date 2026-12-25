@@ -285,9 +285,14 @@ export function createPreviewEditor(host, value, filePath, changed, refresh, wor
   let typingUntil = 0;
   const undo = [], redo = [];
   let serializer;
+  function ensureDiagramCaret() {
+    // Chromium cannot put a text caret after a final contenteditable=false block.
+    if (host.lastChild?.classList?.contains('mermaid-diagram')) host.append(paragraph());
+  }
   const render = () => {
     serializer?.destroy();
     renderMarkdown(host, current, filePath, workspacePath);
+    ensureDiagramCaret();
     serializer = createSerializer(host);
     savedRange = null;
     refresh();
@@ -324,6 +329,7 @@ export function createPreviewEditor(host, value, filePath, changed, refresh, wor
       end: r && position(r.endContainer, r.endOffset) };
   }
   function commit(before, typing = false) {
+    ensureDiagramCaret();
     const next = serializer.read();
     remember();
     if (next === current) return;

@@ -3,12 +3,15 @@ import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, Chevr
 import { AISettings } from './ai-settings.js';
 import { NetworkSettings } from './knowledge.js';
 import { ShieldCheck } from 'lucide-react';
+import { History } from 'lucide-react';
+import { tip,privacy } from './history-ui.js';
+import { HistorySettings } from './history-storage.js';
 import { version, license } from '../../package.json';
 import { t, locales } from '../shared/i18n.js';
 import { themes } from './preferences.js';
 
 const pages = {
-  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], network:['网络与隐私',ShieldCheck], guide:['使用手册', BookOpen], about:['关于', Info],
+  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], network:['网络与隐私',ShieldCheck], history:['历史版本',History], guide:['使用手册', BookOpen], about:['关于', Info],
 };
 
 const tips = {
@@ -31,6 +34,7 @@ const steps = [
   ['.document-actions', '保存与导出', tips.export],
   ['[data-action=ai]', 'AI 助手', tips.ai],
   ['[data-action=knowledge]', '知识库', '添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。'],
+  ['[data-action=history]', '历史版本', tip],
   ['[data-action=settings]', '个性化与帮助', tips.settings],
 ];
 
@@ -68,6 +72,7 @@ const shortcuts = [
   ['撤销','Ctrl+Z'], ['重做','Ctrl+Shift+Z'], ['加粗','Ctrl+B'], ['斜体','Ctrl+I'],
   ['链接','Ctrl+K'], ['清除格式','Ctrl+\\'], ['设置','Ctrl+,'], ['使用手册','F1'],
   ['AI 手动补全','Alt+\\'],
+  ['历史版本','Ctrl+Alt+H'],['创建版本','Ctrl+Alt+S'],['下一处','F7'],
 ];
 
 function Manual() {
@@ -104,6 +109,14 @@ function Manual() {
       '点击顶部书架图标新建知识库，选择工作区、目录或文件。保存后自动更新本地索引。暂停后可继续，删除知识库不会删除文件。',
       '在 AI 助手选择知识库和检索范围。普通问答发送检索片段，深度分析分批发送所选文档。点击回答中的编号查看原文。',
       '在设置的网络与隐私中选择内网模式，按行填写允许的服务来源。离线模式仅允许本机服务。'],
+    ['历史版本',tip,
+      '点击时钟为单个文件启用历史版本。在独立标签页对比修改、恢复段落或找回图片。',
+      '记录范围可选全部关闭、仅手动开启的文档、指定工作区或所有文档。选择工作区后勾选目录，点击保存。所有文档包括临时文件。',
+      '在文件菜单中排除敏感文档。排除优先于所有记录范围，已有历史会保留。',
+      '在设置的历史版本页查看用量和分类。点击管理存储空间，查看各文档独占的空间，按日期清理或管理回收站。',
+      '默认合并一分钟内的连续保存，每五分钟为未保存修改记录草稿。可在设置中调整。暂停期间仍能手动创建版本。',
+      '选择版本后可对比当前内容或另一个版本。按 F7 跳到下一处。勾选变化并恢复，确认后再保存。图片默认恢复为副本。',
+      '在历史中心管理暂停或缺失的文件、清理空间。通过文件设置备份 ZIP，再从历史中心导入。',privacy],
     ['快捷键'],
   ];
   const samples = {
@@ -154,6 +167,7 @@ export function SettingsDialog({page, setPage, close, ...props}) {
         <div key={page} className="settings-content">
           {page === 'appearance' && <Appearance {...props}/>}
           {page === 'network' && <NetworkSettings/>}
+          {page === 'history' && <HistorySettings workspaces={props.workspaces} open={id=>{close();props.openHistory(id);}}/>}
           {page === 'ai' && <AISettings key={!!props.ai} config={props.ai} onSave={props.saveAI}/>}
           {page === 'guide' && <Manual/>}
           {page === 'about' && <div className="about-app">

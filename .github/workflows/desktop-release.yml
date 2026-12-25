@@ -22,7 +22,8 @@ jobs:
       github.ref == 'refs/heads/main' ||
       github.ref == 'refs/heads/dev-ai-0-2-0' ||
       github.ref == 'refs/heads/dev-ai-0-3-0' ||
-      github.ref == 'refs/heads/dev-ai-0-4-0'
+      github.ref == 'refs/heads/dev-ai-0-4-0' ||
+      github.ref == 'refs/heads/dev-ai-0-4-1'
     name: Build ${{ matrix.platform }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35

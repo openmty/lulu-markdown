@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('lulu', {
   network: data => ipcRenderer.invoke('lulu:network',data),
   knowledge: (action,input) => ipcRenderer.invoke('lulu:knowledge',action,input),
+  history: (action,input) => ipcRenderer.invoke('lulu:history',action,input),
   onKnowledgeState: callback => {
     const listener = (_event,state) => callback(state);
     ipcRenderer.on('lulu:knowledge-state',listener);

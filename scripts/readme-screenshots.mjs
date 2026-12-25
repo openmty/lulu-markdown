@@ -1,6 +1,7 @@
 // Run via npm run screenshots. Render the real application with isolated sample files.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {gzipSync} from 'node:zlib';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -35,8 +36,8 @@ const files = en ? {
 };
 const note = en ? 'Review notes.md' : '评审记录.md';
 const checklist = en ? 'Launch checklist.md' : '上线清单.md';
-const atlas = path.join(profile,'Atlas');
-const notebook = path.join(profile,'Notebook');
+const atlas = path.join(profile,'Workspaces','Atlas');
+const notebook = path.join(profile,'Workspaces','Notebook');
 async function seed() {
   const write = async (base, name, text) => {
     const file = path.join(base,name);
@@ -139,6 +140,33 @@ async function capture() {
   await shot('editor-nord');
 
   await theme('light');
+  // Populate the real history store in the isolated demo profile.
+  const source=path.join(atlas,design,article);
+  const checkpoint=async(action,p)=>{
+    const reply=await run('lulu.history('+JSON.stringify(action)+','+JSON.stringify({path:source,...p})+')');
+    assert.ok(reply.ok,reply.error);
+    return reply.value;
+  };
+  const earlier=sample.replace(/^# .*$/m,en?'# Short link lookup':'# 短链接服务查询流程')
+    .replace(/^.*\*\*Redis\*\*.*$/m,en?'Each request queries the database for the destination URL.':'每次收到短链接请求时，直接查数据库获取目标地址。')
+    .replace(/  const cached = [^\n]+\n  if \(cached\) return cached\n/,'');
+  await checkpoint('enable',{name:'V1.0',note:en?'First design':'初版设计'});
+  await checkpoint('record',{kind:'manual',text:earlier,name:'V1.1',note:en?'Database lookup':'数据库查询流程',star:true});
+  await checkpoint('record',{kind:'manual',text:sample,name:'V1.2',note:en?'Add Redis caching':'加入 Redis 缓存'});
+  await run('window.dispatchEvent(new Event("history-refresh"))');
+  await until('q("[data-action=history-status]")?.innerText.includes("V1.2")');
+  await click('[data-action=history]');
+  await until('all(".hversion").length===3');
+  await run('all(".hversion")[1].click()');
+  await until('q(".hmeta strong")?.textContent.includes("V1.1")');
+  await click('[data-view=diff]');
+  await until('!!q(".hdiff .hminus mark")');
+  assert.doesNotMatch(await run('q(".hist-tab").innerText'),/undefined/);
+  win.setContentSize(1340,825);
+  await shot('history');
+  await click('.editor-tab.active .tab-close');
+  win.setContentSize(1200,height);
+  await until('!!q(".md-editable-host[aria-busy=false] .mermaid-diagram svg")');
   await click('[data-action=search]');
   await until('!!q(".search-query")');
   await click('[data-mode=content]');
@@ -202,6 +230,35 @@ async function capture() {
   await click('.manual details:first-child summary');
   await click('.manual details:nth-child(2) summary');
   await shot('guide','.settings-dialog');
+  // Exercise the real quota meter in an isolated profile at 128 KB / 1 MB.
+  await checkpoint('settings',{options:{quota:1}});
+  const docs=path.join(profile,'examples');
+  await fs.mkdir(docs,{recursive:true});
+  const plans=[en?'Architecture':'系统架构',en?'Test plan':'测试方案',en?'Early notes':'早期草稿'];
+  for(const [index,name] of plans.entries()){
+    const file=path.join(docs,name+'.md'),pic='figure-'+index+'.svg';
+    const body='# '+name+'\n\n![]('+pic+')';
+    const target=index===2?128*1024-(await checkpoint('list')).total-gzipSync(body).length:[70,22][index]*1024;
+    const svg='<svg xmlns="http://www.w3.org/2000/svg"><text x="4" y="18">'+name+'</text></svg>';
+    await fs.writeFile(path.join(docs,pic),svg.padEnd(target-Buffer.byteLength(svg)+svg.length));
+    const initial=index===1?'# '+name:body;
+    await fs.writeFile(file,initial);
+    await checkpoint('enable',{path:file,text:initial});
+    if(index===1)await checkpoint('record',{path:file,kind:'draft',text:body});
+    if(index===2)await checkpoint('trash',{path:file});
+  }
+  await click('[data-page=history]');
+  await until('q(".hst-meter b")?.innerText==="12.5%"');
+  await until('q("[data-scope=manual]")?.ariaPressed==="true"');
+  await click('[data-scope=workspaces]');
+  await until('!!q(".hst-roots input")');
+  await click('.hst-roots input');
+  await click('.hst-save button');
+  await until('q(".hst-save [role=status]").textContent.length>0');
+  await shot('history-scope','.settings-dialog');
+  await click('.hst-settings .hrow button');
+  await until('all("button.hst-entry").length===4');
+  await shot('history-storage','.settings-dialog');
   await click('.settings-dialog header button');
 
   await theme('dracula');

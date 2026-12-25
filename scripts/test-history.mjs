@@ -44,9 +44,14 @@ async function test() {
   await click('.tour-skip');
   await run('Array.from(document.querySelectorAll(".file-node")).find(el=>el.innerText.includes("需求.md")).click()');
   await until('!!q(".md-editable-host[aria-busy=false]")');
+  assert.equal(await run('list().then(ds=>ds.length)'),0);
   await click('[data-action=history]');
-  await until('!!q(".hist-modal .primary:enabled")');
+  await until('q(".hist-modal")?.innerText.includes("首次编辑后")');
   await click('.hist-modal .primary');
+  assert.equal(await run('list().then(ds=>ds.length)'),0);
+  await run('var first=q(".md-editable-host p");first.textContent="编辑中的段落";first.dispatchEvent(new Event("input",{bubbles:true}));true');
+  await until('q("[data-action=history-status]")?.innerText.includes("V1.0")');
+  await click('[data-action=history-status]');
   await until('!!q(".hpreview .md-formula")&&q(".hpreview img")?.naturalWidth===100');
   assert.equal(await run('document.querySelectorAll(".editor-tab").length'),2);
   assert.equal(await run('q(".editor-tab.active").innerText.trim()'),'历史版本');
@@ -54,25 +59,31 @@ async function test() {
   await click('.hmore');
   await until('!!q(".hrowmenu [data-version-action=remove]:disabled")');
   await click('.hmore');
-  // A tracked Markdown file has enough version actions to overflow the tree menu.
+  const simplified=async()=>{
+    const commands=await run('Array.from(document.querySelectorAll(".node-menu-item"),el=>el.innerText.trim())');
+    assert.deepEqual(commands.filter(x=>/版本|记录|设置/.test(x)),[]);
+    assert.ok(commands.includes('为此文件新建对话')&&commands.includes('查看此文件的对话'));
+  };
   await click('.file-node:has(.htree-badge) .tree-dots');
   await until('!!q(".node-menu")');
-  assert.ok(await run('q(".node-menu").scrollHeight>q(".node-menu").clientHeight'));
-  await run('q(".node-menu").scrollTop=q(".node-menu").scrollHeight');
-  await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
-  assert.ok(await run('q(".node-menu")?.scrollTop>0'),'Scrolling the file menu must keep it open');
-  assert.ok(await run('q(".node-menu-item:last-child").getBoundingClientRect().bottom<=innerHeight'));
-  await run('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
-  await until('!q(".node-menu")');
-  const treeAction=async name=>{
-    await click('.file-node:has(.htree-badge) .tree-dots');
-    await until('!!q(".node-menu-item")');
-    await run('Array.from(document.querySelectorAll(".node-menu-item")).find(e=>e.innerText.includes('+JSON.stringify(name)+')).click()');
-  };
-  await treeAction('暂停记录');
+  await simplified();
+  await run('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));true');
+  await until('!!q(".hpreview")&&!q(".node-menu")');
+  assert.ok(await run('!q("[data-history=create]")'));
+  await click('.hhead .hmenubox button');
+  await until('!!q(".hmenu")');
+  assert.doesNotMatch(await run('q(".hmenu").innerText'),/暂停记录|继续记录|此文件的设置|关闭版本管理|创建版本/);
+  await click('.hhead .hmenubox button');
+  // Simulate upgrading a paused document without silently opting it back in.
+  await run('list().then(([d])=>lulu.history("state",{id:d.id,state:"paused"})).then(()=>window.dispatchEvent(new Event("history-refresh")))');
   await until('!!q(".htree-badge [aria-label=已暂停]")');
-  await treeAction('继续记录');
-  await until('!!q(".htree-badge [aria-label=记录中]")');
+  await click('.file-node:has(.htree-badge) .tree-dots');
+  await until('!!q(".node-menu")');
+  await simplified();
+  await run('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));true');
+  await until('!q(".node-menu")');
+  await run('Array.from(document.querySelectorAll(".hhead button")).find(e=>e.innerText.includes("开启自动记录")).click()');
+  await until('!!q(".htree-badge [aria-label=自动记录]")');
   await run('lulu.history("settings",{options:{quota:1}})');
   await click('[data-action=settings]');
   await click('[data-page=history]');
@@ -142,11 +153,15 @@ async function test() {
   await until('!!q(".hfile")');
   await click('.hfile button');
   await until('!!q(".hpreview")');
-  await click('[data-history=create]');
+  // Name the auto-recorded version without adding another snapshot.
+  const recorded=await run('list().then(r=>r[0].count)');
+  await click('.hitem .hmore');
+  await click('[data-version-action=edit]');
   await until('!!q(".hist-modal .primary:enabled")');
-  assert.equal(await run('q(".hist-modal input[type=text]").value'),'V1.1');
+  await run('var field=q(".hist-modal input[type=text]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,"V1.1");field.dispatchEvent(new Event("input",{bubbles:true}));true');
   await click('.hist-modal .primary');
   await until('q(".hmeta strong")?.innerText.includes("V1.1")');
+  assert.equal(await run('list().then(r=>r[0].count)'),recorded);
   await click('[data-view=source]');
   await until('!!q(".hpreview .hcode div[data-n]")');
   await run('getSelection().selectAllChildren(q(".hcode div[data-n]"));q(".hpreview").dispatchEvent(new MouseEvent("mouseup",{bubbles:true}));true');
@@ -201,55 +216,50 @@ async function test() {
   await until('q(".md-editable-host")?.innerText.includes("Draft after restart")');
   assert.doesNotMatch(await fs.readFile(file,'utf8'),/Draft after restart/);
   await run('window.list=()=>lulu.history("list").then(r=>r.value.docs);window.confirm=()=>true;true');
-  const scope=async mode=>{
-    await click('[data-action=settings]');await click('[data-page=history]');
-    await until('document.querySelectorAll(".hst-modes button").length===4');
-    await click('[data-scope='+mode+']');
-    if(mode==='workspaces') {
-      await until('!!q(".hst-save button:disabled")');
-      await click('.hst-roots input');
-    }
-    await click('.hst-save button:enabled');
-    await until('q(".hst-save span").innerText.includes("已保存")');
-    await click('.settings-dialog header button');
-    await until('!q(".settings-dialog")');
-  };
   const firstText=async name=>run('(async()=>{const d=(await list()).find(d=>d.path.endsWith('+JSON.stringify(name)+'));const v=(await lulu.history("versions",{id:d.id})).value.at(-1);return (await lulu.history("detail",{id:d.id,version:v.id})).value.text})()');
   const edit=async text=>{
     await run('var el=q(".md-editable-host p");el.textContent='+JSON.stringify(text)+';el.dispatchEvent(new Event("input",{bubbles:true}));true');
     await until('!!q(".editor-tab.active .dirty")');
   };
   const save=async()=>{await click('[data-action=save]:enabled');await until('!q(".editor-tab.active .dirty")&&!!q("[data-action=save]:enabled")');};
-  assert.equal(await run('lulu.history("list").then(r=>r.value.config.scope)'),'manual');
+  assert.equal(await run('lulu.history("list").then(r=>r.value.config.scope)'),'all');
   await run('Array.from(document.querySelectorAll(".file-node")).find(el=>el.innerText.includes("范围.md")).click()');
   await until('q(".md-editable-host[aria-busy=false]")?.innerText.includes("初始正文")');
-  await edit('手动模式');await save();
   assert.equal(await run('list().then(ds=>ds.length)'),1);
-  await scope('workspaces');
-  assert.equal(await run('list().then(ds=>ds.length)'),1);
-  await edit('首次编辑');await save();
+  await edit('首次编辑');
+  await run('document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"s",ctrlKey:true,altKey:true,bubbles:true}));true');
+  assert.ok(await run('!!q(".editor-tab.active .dirty")&&!q(".hist-modal")'));
+  await save();
   await until('list().then(ds=>ds.find(d=>d.path.endsWith("范围.md"))?.count===2)');
-  assert.equal(await firstText('范围.md'),'手动模式');
+  assert.equal(await firstText('范围.md'),'初始正文');
+  await until('q("[data-action=history-status]")?.innerText.includes("2 个版本")');
+  await click('[data-action=history-status]');
+  await until('q(".hist-tab .hhead strong")?.innerText.includes("范围.md") && !!q(".hpreview")');
+  await click('.editor-tab.active .tab-close');
+  await until('!!q(".md-editable-host[aria-busy=false]")');
+
   const temp=path.join(dir,'临时.mdx');
   await fs.writeFile(temp,'临时正文');
   electron.dialog.showOpenDialog=async()=>({canceled:false,filePaths:[temp]});
   await click('[data-action=open-file]');
   await until('q(".md-editable-host[aria-busy=false]")?.innerText.includes("临时正文")');
-  await edit('工作区之外');await save();
   assert.equal(await run('list().then(ds=>ds.length)'),2);
-  await scope('all');
-  const toggleExclude=async name=>{
-    await click('.temporary-files .tree-dots');
-    await until('!!q(".temporary-files .node-menu-item")');
-    await run('Array.from(document.querySelectorAll(".temporary-files .node-menu-item")).find(el=>el.innerText.includes('+JSON.stringify(name)+')).click()');
-    await until('!q(".temporary-files .node-menu")');
-  };
-  await toggleExclude('排除此文件');
+  // Legacy exclusions are respected until explicitly removed in settings.
+  await run('lulu.history("exclude",{path:'+JSON.stringify(temp)+',on:true}).then(()=>window.dispatchEvent(new Event("history-refresh")))');
   await until('!!q(".temporary-files [aria-label=已排除]")');
   await edit('已排除');await save();
   assert.equal(await run('list().then(ds=>ds.length)'),2);
-  await toggleExclude('取消版本排除');
+  await click('[data-action=history]');
+  await until('q(".hist-modal")?.innerText.includes("之前已停止记录")');
+  await click('.hist-modal .primary');
+  await click('.hst-exclusions summary');
+  await click('.hst-exclusions button');
+  await until('!q(".hst-exclusions")');
+  await click('.settings-dialog header button');
   await until('!q(".temporary-files [aria-label=已排除]")');
+  await click('[data-action=history]');
+  await until('q(".hist-modal")?.innerText.includes("首次编辑后")');
+  await click('.hist-modal .icon-btn');
   await click('[data-action=mode]');
   await until('!!q(".cm-content")');
   assert.equal(await run('list().then(ds=>ds.length)'),2);
@@ -258,16 +268,10 @@ async function test() {
   await until('list().then(ds=>ds.length===3)');
   assert.equal(await firstText('临时.mdx'),'已排除');
   await save();
-  await scope('off');
-  const counts=()=>run('list().then(ds=>ds.map(d=>d.count))');
-  const previous=await counts();
-  await codeEdit();await save();
-  assert.deepEqual(await counts(),previous);
-  await scope('manual');
-  await codeEdit();await save();
-  assert.deepEqual(await counts(),previous);
-  assert.ok(await run('list().then(ds=>ds.every(d=>d.automatic?d.blocked==="scope":!d.blocked))'));
-  console.log('History scopes: all four settings, opt-in, exclusions, workspaces, temporary files and first edit in both editors passed.');
+  await until('list().then(ds=>ds.find(d=>d.path.endsWith("临时.mdx"))?.count===2)');
+  await run('document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"h",ctrlKey:true,altKey:true,bubbles:true}));true');
+  await until('q(".hist-tab .hhead strong")?.innerText.includes("临时.mdx") && !!q(".hpreview")');
+  console.log('Automatic history: workspace and temporary files, first edits in both editors, legacy exclusions, status bar and keyboard passed.');
   console.log('History UI: storage meter, tree actions, preview, dirty comparison, partial restore, save, images, PDF, DOCX, center, named version, insertion, history comparison, ZIP merge and draft recovery passed.');
 }
 test().then(()=>app.exit(0),error=>{console.error(error);app.exit(1);});

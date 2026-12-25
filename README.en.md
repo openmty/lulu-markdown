@@ -65,13 +65,13 @@
 
 ## Restore a paragraph without losing newer edits
 
-Click the clock or press **Ctrl+Alt+H** to enable history for one file. Name a milestone with **Ctrl+Alt+S**. Open **Compare**, select the changes you want to undo, and restore them into the editor. Review the result before saving. On macOS use ⌘ instead of Ctrl.
+Lulu MD keeps the original on your first edit to any Markdown document, including temporary files. Reading alone creates no versions. Click the version in the status bar, click the clock at the top or press **Ctrl+Alt+H** to open history. You can star or rename important versions. Open **Compare**, select the changes you want to undo, and restore them into the editor. Review the result before saving. On macOS use ⌘ instead of Ctrl.
 
 <a href=".github/screenshots/en/history.png"><img src=".github/screenshots/en/history.png" alt="Named snapshots and a side-by-side comparison with the current Markdown" width="100%"></a>
 
-**Want to protect a whole project?** Under **Settings → Version history**, choose **Selected workspaces**, check the projects and save. **All documents** also covers temporary files. The first edit saves the original. Browsing alone creates no versions. History is opt-in by default and can be turned off globally. File exclusions take priority in every mode.
+**How do I adjust automatic history?** In **Settings → Version history**, adjust the save grouping interval, draft frequency, retention and storage limit. Individual files paused or excluded in previous versions stay that way and keep their existing history.
 
-<a href=".github/screenshots/en/history-scope.png"><img src=".github/screenshots/en/history-scope.png" alt="Four recording modes and workspace selection" width="78%"></a>
+<a href=".github/screenshots/en/history-scope.png"><img src=".github/screenshots/en/history-scope.png" alt="Automatic version recording and storage usage" width="78%"></a>
 
 **Which documents take up the most space?** In Settings, open version history and choose **Manage storage**. The meter breaks usage down by document history, images, drafts and trash. Shared images count once. The reclaimable column shows only data unique to that document. The default limit is 5 GB. This example uses a custom limit.
 
@@ -139,6 +139,8 @@ For a private deployment, choose **Settings → Network & privacy → Intranet**
 
 Run `dev-ai-0-4-2` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
 
+**Switch models** by clicking the model name at the bottom of the composer, then clicking the name again in the reasoning panel. You can also open the panel with `Ctrl+Shift+M` (`⌘⇧M` on macOS). Use the reset button to restore the model’s default reasoning effort.
+
 <img src=".github/screenshots/en/ai-review.png" width="100%" alt="Lulu MD showing two review suggestions beside a document about short links, with controls to locate, dismiss or accept each change">
 
 The screenshot uses sample replies from a local test service. Your selected model provides the suggestions when you use the app.
@@ -153,6 +155,7 @@ The screenshot uses sample replies from a local test service. Your selected mode
 
 ![Find a conversation from the chat history sidebar](.github/screenshots/en/chat-history.png)
 
+- **Find chats by file.** Open a proposal and choose **⋯ → New chat for this file**. Select **Include document** to send the text for review. Next time, choose **View chats for this file** to pick up where you left off.
 - **Link a chat and choose what to send.** Click + to start a chat linked to the active document by default. Use the composer to include a selection, the document or knowledge base results. No document text is attached by default. Use ⋯ by the chat title to change or remove the link or start a temporary chat.
 - **Save and find chats.** Choose encrypted local history on first send. Click the clock to search titles, paths, summaries and messages. In the chat manager, archive, restore or export selected chats to Markdown, PDF or DOCX. Branch from a reply to copy only the conversation up to that point.
 - **Choose what goes to the model.** Send up to 6 prior turns by default. Set 0–100 globally, per model or per chat. Zero omits prior turns and summaries. Compression runs locally by default. Optional AI summaries and titles use the current service and may cost extra.

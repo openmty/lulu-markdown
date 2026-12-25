@@ -55,9 +55,9 @@ export function MemorySettings({c}) {
   React.useEffect(()=>{c.setMemoryTarget(null);},[]);
   async function savePref(fields) {
     const next={...pref,...fields};
-    const r=await window.lulu.ai('save',{...c.config,options:next});
+    const r=await window.lulu.ai('save',{...c.config,active:c.config.defaultProfileId||c.config.active,options:next});
     if(!r.ok)return report(r.error);
-    update(next);c.setAI(r.config);report(t('已保存'));
+    update(next);c.setAI({...r.config,active:c.config.active});report(t('已保存'));
   }
   const list=c.memories.filter(m=>(filter==='all'||m.scope===filter||filter==='pending'&&(m.suggest||m.locked))&&
     m.text.toLowerCase().includes(query.toLowerCase()));

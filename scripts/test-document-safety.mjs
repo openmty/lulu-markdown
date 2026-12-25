@@ -145,8 +145,12 @@ async function test() {
   `);
   await until('!!q(".node-menu-item.danger")');
   await click('.node-menu-item.danger');
+  await until('!!q(".hist-modal .primary")');
+  assert.ok(await run('q(".hist-modal input[type=radio]").checked'));
+  await click('.hist-modal .primary');
   await until('!!q(".open-empty")');
   await assert.rejects(fs.access(picture),{code:'ENOENT'});
+  assert.ok(await run('lulu.history("list").then(r=>r.value.docs.some(d=>d.path.endsWith("picture.md") && d.deleted && d.count>=2))'));
   // Simulate a failed preview dependency; the editor must retain the source.
   await run(`
     window.confirm=message=>{confirmations.push(message);return answer;};

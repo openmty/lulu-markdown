@@ -29,7 +29,7 @@ const loose=path.join(dir,'临时文档.mdx');
 const password='migration-test-密码';
 const apiKey='portable-secret-test-only';
 const network={mode:'intranet',origins:['http://ai.example.test']};
-const policy={scope:'workspaces',roots:[docs],draft:17,cleanup:false,merge:15,quota:10240};
+const policy={scope:'all',roots:[],draft:17,cleanup:false,merge:15,quota:10240};
 const settings={enabled:true,active:'a',remember:true,options:{rounds:10,mode:'suggest',start:'none',quota:1100,attachments:'snapshot',compression:'ai'},profiles:[
   {id:'a',kind:'compatible',endpoint:'http://ai.example.test/v1',model:'local-model',key:apiKey,firstSeconds:88,
     context:{rounds:19},autoComplete:true,inputPrice:1.25,outputPrice:3.5},
@@ -271,7 +271,6 @@ async function test() {
   assert.equal((await run('lulu.knowledge("detail",'+JSON.stringify({ids,file:hit.file})+')')).value.summary,'不会丢失的摘要');
   assert.ok((await run('lulu.knowledge("evidence",'+JSON.stringify({ids,rows:[hit.id],query:'正文'})+')')).ok);
   if(all) {
-    policy.roots=[root];
     assert.equal(list.docs[0].path,path.join(root,'notes.md'));
     assert.ok(!list.docs[0].missing);
     assert.equal(hit.file,list.docs[0].path);
@@ -281,7 +280,7 @@ async function test() {
     assert.ok(hit.file.startsWith('lulu-index://'));
   }
   for(const [k,v] of Object.entries(policy))assert.deepEqual(list.config[k],v);
-  assert.deepEqual(list.excluded,[path.join(policy.roots[0],'private.md')]);
+  assert.deepEqual(list.excluded,[path.join(all?root:docs,'private.md')]);
   assert.equal(list.docs[0].count,2);
   assert.equal(list.docs[0].latest.name,'发布');
   assert.ok(list.docs[0].latest.star);

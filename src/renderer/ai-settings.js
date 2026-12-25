@@ -11,7 +11,8 @@ const compatibleURL = 'https://api.openai.com/v1';
 const emptyProfile = () => ({id:crypto.randomUUID(),kind:'ollama',endpoint:nativeURL,model:''});
 
 export function AISettings({config,onSave}) {
-  const [form,setForm] = useState(config);
+  // Choosing a model in a conversation must not silently change the saved default.
+  const [form,setForm] = useState(()=>config&&{...config,active:config.defaultProfileId||config.active});
   const [section,select]=useState('model');
   const [busy,setBusy] = useState('');
   const [status,setStatus] = useState(null);
@@ -59,7 +60,9 @@ export function AISettings({config,onSave}) {
       const result = await window.lulu.ai(action,action === 'save' ? form : {profile,id});
       if (!result.ok) throw Error(result.error || t('请检查 AI 设置'));
       if (action === 'save') {
-        onSave(result.config);
+        const saved=result.config;
+        const keepCurrent=saved.active===config.defaultProfileId&&saved.profiles.some(p=>p.id===config.active);
+        onSave(keepCurrent?{...saved,active:config.active}:saved);
         return;
       }
       if (action === 'models') {

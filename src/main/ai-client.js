@@ -2,6 +2,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import {aiTimeouts} from '../shared/ai-timeouts.js';
+import {effortOptions,ollamaLevels} from '../shared/ai-effort.js';
 import {answerStream} from './ai-stream.js';
 import {allowed,httpModelAllowed} from './network-policy.js';
 
@@ -105,8 +106,9 @@ class NoAnswer extends AIError {
   }
 }
 const strictServers = new Set();
-export async function requestAI(profile,action,messages,signal,emit) {
-  if (action !== 'complete') return requestOnce(profile,action,messages,signal,emit);
+export async function requestAI(profile,action,messages,signal,emit,effort) {
+  if (action !== 'complete') return requestOnce(profile,action,messages,signal,emit,
+    action==='chat'?effortOptions(profile.kind,effort):{});
   const native = profile.kind === 'ollama';
   const server = JSON.stringify([profile.endpoint,profile.kind,profile.model]);
   let budget = !strictServers.has(server), previous;
@@ -143,7 +145,8 @@ async function requestOnce({endpoint,kind,model,key,firstSeconds=aiTimeouts.firs
   const native = kind === 'ollama';
   const list = action === 'models';
   const completion = action === 'complete';
-  const path = native ? (list ? '/api/tags' : '/api/chat') : (list ? '/models' : '/chat/completions');
+  const inspect = native && action === 'thinkingLevels';
+  const path = inspect ? '/api/show' : native ? (list ? '/api/tags' : '/api/chat') : (list ? '/models' : '/chat/completions');
   if (!list && !model) throw new AIError('请填写模型名称');
   const chat = action === 'chat';
   const deadline = new AbortController();
@@ -153,19 +156,22 @@ async function requestOnce({endpoint,kind,model,key,firstSeconds=aiTimeouts.firs
     clearTimeout(timer);
     timer = setTimeout(() => deadline.abort(),ms);
   };
-  arm(chat ? firstSeconds*1000 : list || completion ? 20000 : 180000);
+  arm(inspect ? 5000 : chat ? firstSeconds*1000 : list || completion ? 20000 : 180000);
   try {
-    const data = list ? undefined : JSON.stringify({model,messages:wireMessages(messages,native),stream:true,...options});
+    const data = list ? undefined : JSON.stringify(inspect?{model}:{model,messages:wireMessages(messages,native),stream:true,...options});
     if (!allowed(endpoint)) throw new AIError('当前网络模式不允许访问该地址');
     const response = await openResponse(endpointFor(endpoint)+path,key,data,combined);
     const status = response.statusCode;
     if (status < 200 || status >= 300) {
       response.destroy();
       if (budget && (status === 400 || status === 422)) throw new UnsupportedBudget();
+      if(chat && (status===400||status===422) && ('think' in options||'reasoning_effort' in options))
+        throw new AIError('模型拒绝了请求，请尝试将推理强度重置为默认后重试。');
       if ([408,504,524].includes(status)) throw new AIError('模型服务或网关超时（HTTP {status}），请稍后重试或缩小范围',{status});
       throw new AIError(status === 401 || status === 403 ? '认证失败，请检查密钥' :
         status === 429 ? '请求受限，请稍后重试' : '模型请求失败，请检查地址和模型名称');
     }
+    if (inspect) return ollamaLevels((await readJSON(response)).thinking);
     if (list) {
       const result = await readJSON(response);
       const models = native ? result.models : result.data;

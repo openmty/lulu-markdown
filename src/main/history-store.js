@@ -12,7 +12,9 @@ import {validate} from './backup-file.js';
 import {exportMigration,importMigration} from './migration.js';
 
 const day=86400000;
-const defaults={scope:'manual',roots:[],save:true,merge:60,draft:5,days:90,trashDays:30,quota:5120,external:true,watchImages:true,ai:true,cleanup:true};
+// Keep the legacy keys in settings and migration archives for older readers.
+const allDocuments={scope:'all',roots:[]};
+const defaults={...allDocuments,save:true,merge:60,draft:5,days:90,trashDays:30,quota:5120,external:true,watchImages:true,ai:true,cleanup:true};
 const key=file=>process.platform==='win32'?path.resolve(file).toLowerCase():path.resolve(file);
 const same=(a,b)=>key(a)===key(b);
 const contains=(root,file)=>same(root,file)||key(file).startsWith(key(root).replace(/[\\/]$/,'')+path.sep);
@@ -48,11 +50,26 @@ export class HistoryStore {
       CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, data TEXT);
       CREATE TABLE IF NOT EXISTS exclusions(id TEXT PRIMARY KEY, file TEXT NOT NULL);
     `);
-    this.config={...defaults,...settings(JSON.parse(this.db.prepare('SELECT data FROM config').get()?.data||'{}'),true)};
+    const stored=settings(JSON.parse(this.db.prepare('SELECT data FROM config').get()?.data||'{}'),true);
+    this.config={...defaults,...stored,...allDocuments};
     this.excluded=new Map(this.db.prepare('SELECT id,file FROM exclusions').all().map(r=>[r.id,r.file]));
     if(!this.db.prepare('PRAGMA user_version').get().user_version)this.db.exec('PRAGMA user_version=1');
     this.lastClean=0;
     this.watched=new Map();
+    if((stored.scope&&stored.scope!=='all')||stored.roots?.length) {
+      // Previously untracked changes must not be backfilled on the first poll.
+      this.tx(()=>{
+        for(const d of this.docs()) {
+          if(d.deleted||this.blocked(d)||d.state!=='active')continue;
+          if(stored.scope==='off'||d.automatic&&(stored.scope==='manual'||
+            stored.scope==='workspaces'&&!stored.roots?.some(root=>contains(root,d.path)))) {
+            d.rebase=true;
+            this.put(d);
+          }
+        }
+        this.configure({},[],true);
+      });
+    }
     this.gc();
   }
   tx(fn) {
@@ -62,13 +79,8 @@ export class HistoryStore {
   }
   docs() { return this.db.prepare('SELECT info FROM docs').all().map(row=>JSON.parse(row.info)); }
   find(file) {return file&&this.docs().find(d=>!d.deleted&&same(d.path,file));}
-  auto(file,config=this.config) {
-    return markdown(file)&&(config.scope==='all'||config.scope==='workspaces'&&config.roots.some(root=>contains(root,file)));
-  }
-  blocked(d,config=this.config) {
-    if(d.state==='off'||this.excluded.has(key(d.path)))return 'excluded';
-    if(config.scope==='off')return 'global';
-    return d.automatic&&!this.auto(d.path,config)?'scope':'';
+  blocked(d) {
+    return d.state==='off'||this.excluded.has(key(d.path))?'excluded':'';
   }
   exclude(file,on) {
     const id=key(file);
@@ -81,16 +93,15 @@ export class HistoryStore {
     }
   }
   configure(fields,files=[],inTransaction=false) {
-    const next={...this.config,...fields};
+    const next={...this.config,...fields,...allDocuments};
     const excluded=new Map(this.excluded);
     const apply=()=>{
       for(const file of files) {
         excluded.set(key(file),file);
         this.db.prepare('INSERT OR REPLACE INTO exclusions VALUES(?,?)').run(key(file),file);
       }
-      for(const d of this.docs()) {
-        if(d.deleted||!!this.blocked(d)===!!(this.blocked(d,next)||excluded.has(key(d.path))))continue;
-        // Switching policy must not backfill edits made while recording was disabled.
+      if(files.length)for(const d of this.docs()) {
+        if(d.deleted||this.blocked(d)||!excluded.has(key(d.path)))continue;
         d.rebase=true;
         this.watched.delete(d.id);
         this.put(d);
@@ -102,7 +113,7 @@ export class HistoryStore {
     this.excluded=excluded;
   }
   async firstEdit(p) {
-    if(!this.auto(p.path)||this.excluded.has(key(p.path))||this.find(p.path))return;
+    if(!markdown(p.path)||this.excluded.has(key(p.path))||this.find(p.path))return;
     const d=this.create(p.path,p.root);
     const disk=await readDocument(d.path);
     // The first edit may be followed immediately by Save. Prefer the exact
@@ -393,10 +404,6 @@ export class HistoryStore {
     }
     if(action==='list') return this.list();
     if(action==='firstEdit')return this.firstEdit(p);
-    if(action==='unmount') {
-      if(this.config.roots.some(r=>same(r,p.path)))this.configure({roots:this.config.roots.filter(r=>!same(r,p.path))});
-      return;
-    }
     if(action==='exclude') {
       if(!markdown(p.path))throw Error('请检查文件路径');
       const d=this.find(p.path);
@@ -420,7 +427,7 @@ export class HistoryStore {
       return;
     }
     if(action==='poll') {
-      if(this.config.scope!=='off'&&this.config.cleanup&&Date.now()-this.lastClean>day)this.cleanup();
+      if(this.config.cleanup&&Date.now()-this.lastClean>day)this.cleanup();
       for(const d of this.docs()) {
         try {await this.check(d,false,true);} catch(error) { this.put({...this.doc(d.id),error:error.message}); }
       }
@@ -487,14 +494,16 @@ export class HistoryStore {
     }
     if(action==='enable') {
       const file=d||this.create(p.path,p.root);
-      if(this.config.scope==='off'||this.blocked(file)==='excluded')throw Error('当前记录范围不允许创建版本');
+      if(this.blocked(file))throw Error('此文件已排除，无法记录新版本');
+      // A first edit may have enabled history while the confirmation was open.
+      if(d)return d.id;
       const {text}=await readDocument(file.path);
-      file.state='active';file.automatic=false;
+      file.automatic=false;
       if(p.options)file.options=Object.fromEntries(Object.entries(settings(p.options))
         .filter(([key,value])=>!['quota','cleanup','trashDays'].includes(key)&&value!==this.config[key]));
       return this.tx(()=>{
         if(p.text!=null&&p.text!==text) this.append(file,text,{kind:'initial',disk:true});
-        this.append(file,p.text??text,{...p,kind:d?'manual':'initial',force:true,disk:p.text==null||p.text===text});
+        this.append(file,p.text??text,{...p,kind:'initial',force:true,disk:p.text==null||p.text===text});
         return file.id;
       });
     }
@@ -519,8 +528,6 @@ export class HistoryStore {
       if(p.state==='manual'&&!this.blocked(d)) {d.automatic=false;this.put(d);return;}
       if(!['paused','active','off'].includes(p.state)) throw Error('状态无效');
       if(p.state==='active'){
-        if(this.config.scope==='off')throw Error('当前记录范围不允许创建版本');
-        if(d.state==='off'||this.blocked(d)==='scope')d.automatic=false;
         this.exclude(d.path,false);
       }
       d.rebase=true;this.watched.delete(d.id);
@@ -535,7 +542,7 @@ export class HistoryStore {
       this.relocate(d,p.target,p.root);await this.check(d,true);return;
     }
     if(action==='clone') {
-      if(this.blocked(d)||this.excluded.has(key(p.to)))throw Error('当前记录范围不允许创建版本');
+      if(this.blocked(d)||this.excluded.has(key(p.to)))throw Error('此文件已排除，无法记录新版本');
       const copy=this.create(p.to,p.root);
       const {text}=await readDocument(copy.path);
       this.tx(()=>{
@@ -595,7 +602,7 @@ export class HistoryStore {
     }
     if(action==='export'||action==='revive') {
       const target=action==='revive'&&!p.target?d.path:p.target;
-      if(action==='revive'&&(this.blocked(d)||this.excluded.has(key(target))))throw Error('当前记录范围不允许创建版本');
+      if(action==='revive'&&(this.blocked(d)||this.excluded.has(key(target))))throw Error('此文件已排除，无法记录新版本');
       if(!/\.(mdx?|markdown)$/i.test(target)||fs.existsSync(target)) throw Error('请选择未使用的文件名');
       const raw=this.text(v.hash);
       const text=p.raw?raw:await installImages({path:target},raw,v.images,this.load,'assets');
@@ -604,7 +611,7 @@ export class HistoryStore {
       return target;
     }
     if(action==='restore') {
-      if(this.blocked(d))throw Error('当前记录范围不允许创建版本');
+      if(this.blocked(d))throw Error('此文件已排除，无法记录新版本');
       if(d.deleted||d.missing||!same(d.path,p.path)) throw Error('请先重新关联文件');
       const current=await readDocument(d.path);
       if(current.revision!==p.revision) throw Error('文件内容已变化，请重试');
@@ -653,7 +660,7 @@ export class HistoryStore {
     const {manifest:m,contents,blobs}=await readArchive(p.source);
     if(sha(JSON.stringify(m))!==p.digest) throw Error('历史数据校验失败');
     let d=p.id?this.doc(p.id):this.create(p.target);
-    if(this.blocked(d))throw Error('当前记录范围不允许创建版本');
+    if(this.blocked(d))throw Error('此文件已排除，无法记录新版本');
     const existing=p.id||p.attach;
     if(p.id&&d.id!==m.id) throw Error('无法合并不同文档');
     if(!existing&&fs.existsSync(p.target)) throw Error('请选择未使用的文件名');

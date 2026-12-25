@@ -4,7 +4,7 @@ import {estimateTokens} from '../shared/ai-editing.js';
 import {t} from '../shared/i18n.js';
 import {ChatHead} from './conversation-ui.js';
 
-export function useChatRequest(c,profile,input,source,docs,images,request) {
+export function useChatRequest(c,profile,input,source,docs,images,request,completionInfo) {
   const s=c.session;
   const [working,work]=useState(false),[omit,setOmit]=useState([]),[suggestion,suggest]=useState(null);
   const [preview,view]=useState(null);
@@ -120,15 +120,17 @@ export function useChatRequest(c,profile,input,source,docs,images,request) {
       <button className="btn" onClick={()=>suggest(null)}>{t('忽略')}</button></div>}
     {s.summary?.text&&<details className="chat-summary"><summary>{t('会话摘要')} · {s.summary.count||0}</summary><pre>{s.summary.text}</pre></details>}
   </>;
-  const meter=<button className={'chat-meter '+(percent>=90?'warn':percent>=60?'high':'')} data-chat="budget" type="button" title={t('上下文使用情况')}
+  const summary='≈'+percent+'% · '+t('{count} 轮',{count:budget.chosen.length})+(budget.included.length?' · '+t('记忆')+' '+budget.included.length:'');
+  const meter=<button className={'chat-meter '+(percent>=90?'warn':percent>=60?'high':'')} data-chat="budget" type="button" title={t('上下文使用情况')+' · '+summary} aria-label={t('上下文使用情况')+' · '+summary}
     onClick={()=>{view({memories:selectMemory(c.memories,{...s,imported:blocked},p,profile,input,doc,root),turns:blocked||!p.rounds?[]:s.turns.filter(t=>!t.isolated&&!t.refs).slice(-p.rounds)});c.setPanel('budget');}}>
-    <i style={{'--fill':Math.min(percent,100)+'%'}}/> ≈{percent}% · {t('{count} 轮',{count:budget.chosen.length})}{budget.included.length?' · '+t('记忆')+' '+budget.included.length:''}</button>;
+    <i style={{'--fill':Math.min(percent,100)+'%'}}/><span className="chat-meter-text">{summary}</span></button>;
   const details=c.panel==='budget'&&preview&&<section className="chat-sheet">
     <ChatHead c={c}>{t('上下文使用情况')}</ChatHead>
     <b>≈ {budget.input} + {p.reserve} / {p.window} Tokens</b>
     <progress max={p.window} value={budget.input+p.reserve}/>
     <small>{t('输出预留')} {p.reserve} · {t('上下文轮数')} {budget.chosen.length} / {p.rounds}</small>
     <small>{profile.endpoint}</small>
+    {completionInfo}
     {preview.memories.map(m=><label key={m.id}><input type="checkbox" checked={!omit.includes(m.id)} onChange={e=>skip(m.id,e.target.checked)}/>{m.text}</label>)}
     {preview.turns.map(m=><label key={m.id}><input type="checkbox" checked={!omit.includes(m.id)} onChange={e=>skip(m.id,e.target.checked)}/>{m.question}</label>)}
     <details><summary>{t('查看发送内容')}</summary><pre>{[budget.prompt,...budget.chosen.map(m=>m.question+'\n'+m.answer),input,source,...docs.map(d=>d.content),...images.map(i=>i.name)].join('\n\n')}</pre></details>

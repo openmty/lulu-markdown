@@ -2,7 +2,7 @@ import './settings.css';
 import {HistoryContext,historyId,useHistory,protect,saved,call as historyCall,changed as historyChanged} from './history-client.js';
 import {HistoryTab,HistoryForm,HistoryStatus,HistoryDelete} from './history.js';
 import {HistoryBadge} from './history-ui.js';
-import {History,BookmarkPlus,PauseCircle,PlayCircle,ShieldOff} from 'lucide-react';
+import {History,ShieldOff} from 'lucide-react';
 import './ai.css';
 import './conversations.css';
 import {centerId,chatTab,useConversations} from './conversation-state.js';
@@ -174,15 +174,6 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
         locationAction(nodePath,show),
         libraryAction(nodePath,show,node.temporary),
         ...(markdown?history.chatActions(nodePath,'document'):[]),
-        ...(markdown&&(tracked||!excluded&&!history.off)?[{label:tracked?t('历史版本')+' · '+tracked.count:t('启用版本管理'),icon:<History size={13}/>,run:()=>history.open(nodePath)}]:[]),
-        ...(tracked&&!tracked.missing&&!history.off&&!excluded?[
-          ...(!tracked.blocked?[{label:t('创建版本'),icon:<BookmarkPlus size={13}/>,run:()=>history.open(nodePath,true)}]:[]),
-          {label:t(tracked.blocked?'手动启用此文件':tracked.state==='active'?'暂停记录':'继续记录'),
-            icon:!tracked.blocked&&tracked.state==='active'?<PauseCircle size={13}/>:<PlayCircle size={13}/>,
-            run:()=>history.toggle(tracked)},
-          {label:t('此文件的设置'),icon:<Settings size={13}/>,run:()=>history.open(nodePath,'settings')},
-        ]:[]),
-        ...(markdown?[{label:t(excluded?'取消版本排除':'排除此文件的版本记录'),icon:<ShieldOff size={13}/>,run:()=>history.exclude(nodePath,!excluded)}]:[]),
         { label: t('删除文件'), icon: <Trash2 size={13} />, danger: true, run: doDelete },
       ]
     : [
@@ -238,7 +229,7 @@ function TreeNode({ node, path: nodePath, parent, isDir, expanded, onName, onOpe
              style={rowMenuStyle}
         >
           {menuItems.map((item) => (
-            <button key={item.label}
+            <button key={item.label} title={item.hint}
                     className={`node-menu-item ${item.danger ? 'danger' : ''}`}
                     onClick={() => { closeOpenMenus(); item.run(); }}>
               {item.icon} {item.label}
@@ -491,7 +482,7 @@ function WorkspaceTree({ workspaces, temporaryFiles, activeTabId, onRemoveTempor
                         {item.icon} {item.label}
                       </button>
                     ))}
-                    {chatActions(ws.rootPath,'workspace').map(item=><button className="node-menu-item" key={item.label} onClick={()=>{closeOpenMenus();item.run();}}>{item.icon}{item.label}</button>)}
+                    {chatActions(ws.rootPath,'workspace').map(item=><button className="node-menu-item" key={item.label} title={item.hint} onClick={()=>{closeOpenMenus();item.run();}}>{item.icon}{item.label}</button>)}
                     {transfers.hasCopy() && <button className="node-menu-item" onClick={() => {
                       closeOpenMenus();
                       transfers.paste(key);
@@ -822,7 +813,6 @@ function App() {
     const result = await api.workspaceRemove(rootPath);
     if (result.ok) {
       setWorkspaces(prev => prev.filter(w => w.rootPath !== rootPath));
-      historyCall('unmount',{path:rootPath}).then(historyChanged).catch(e=>show(e.message,'error'));
     }
     else show(result.error, 'error');
   }, [show]);
@@ -978,7 +968,7 @@ function App() {
 
   const [saving,setSaving] = useState(false);
   const savingRef = useRef(false);
-  const saveOne = useCallback(async (tab,as = false,notify=false,checkpoint=false) => {
+  const saveOne = useCallback(async (tab,as = false,notify=false) => {
     const {path,content,id,revision} = tab;
     try {
       const bytes = tab.bom + (tab.eol === '\n' ? content : content.replace(/\n/g,tab.eol));
@@ -992,7 +982,7 @@ function App() {
       }
       if (result.canceled) return false;
       if (!result.ok) throw Error(result.error || t('文件内容已变化，请重试'));
-      const recording=checkpoint||saved(tab,as?result.path:null,history.root(as?result.path:path),show);
+      const recording=saved(tab,as?result.path:null,history.root(as?result.path:path),show);
       const name = as ? result.path.split(/[\\/]/).pop() : tab.name;
       setDocuments(prev => {
         const current = prev.find(t => t.id === id);
@@ -1013,7 +1003,7 @@ function App() {
     }
   },[show,workspaces]);
 
-  const history=useHistory({documents,activeTab,activeTabId,setActiveTabId,setDocuments,show,latest,editorRef,workspaces,openFile,saveOne,requestId,setOpening});
+  const history=useHistory({documents,activeTab,activeTabId,setActiveTabId,setDocuments,show,latest,editorRef,workspaces,openFile,requestId,setOpening});
   history.settings=()=>setPage('history');
   history.recording=saving;
   const onEdit=useTreeAction(history.onEdit);
@@ -1166,8 +1156,8 @@ function App() {
       }
       if (page) return;
       if(history.form||document.querySelector('.hist-modal[open]')) return;
-      if(mod&&event.altKey&&(key==='h'||key==='s')) {
-        event.preventDefault();history.open(activeTab?.path,key==='s');return;
+      if(mod&&event.altKey&&key==='h') {
+        event.preventDefault();history.open(activeTab?.path);return;
       }
       if(history.visible&&!searchOpen&&(mod&&key==='f'||key==='escape')&&!event.target.closest('.ai-panel')) {
         event.preventDefault();
@@ -1177,7 +1167,7 @@ function App() {
       }
       if (mod && event.shiftKey && key === 'o') { event.preventDefault(); addWorkspace(); return; }
       if (mod && key === 'o') { event.preventDefault(); chooseFiles(); return; }
-      if (mod && key === 's') { event.preventDefault(); event.shiftKey ? saveAs() : saveActive(); return; }
+      if (mod && !event.altKey && key === 's') { event.preventDefault(); event.shiftKey ? saveAs() : saveActive(); return; }
       if (mod && key === 'f') {
         event.preventDefault();
         event.stopPropagation();
@@ -1203,10 +1193,7 @@ function App() {
   const treeRename = useTreeAction(onWorkspaceName);
   const treeMove = useTreeAction(onPathChange);
   chats.exportDocument=exportDocument;
-  const openHistory = useTreeAction(history.open);
-  const toggleHistory=useTreeAction(history.toggle);
-  const excludeHistory=useTreeAction(history.exclude);
-  const treeHistory = useMemo(()=>({chatActions,open:openHistory,find:history.find,toggle:toggleHistory,off:history.off,excluded:history.excluded,exclude:excludeHistory}),[openHistory,toggleHistory,excludeHistory,history.data]);
+  const treeHistory = useMemo(()=>({chatActions,find:history.find,excluded:history.excluded}),[history.data]);
   const openLabel = t('打开文件') + (/Mac/.test(navigator.platform) ? ' (⌘O)' : ' (Ctrl+O)');
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -1418,7 +1405,7 @@ function App() {
       {page === 'tour' && <Tour prefs={prefs} change={change} close={closePage}/>}
       {history.form&&<HistoryForm h={history}/>}
       {deleteHistory&&<HistoryDelete request={deleteHistory} answer={purge=>{askDelete(null);deleteHistory.resolve(purge);}}/>}
-      {page && page !== 'tour' && <SettingsDialog c={chats} page={page} setPage={setPage} prefs={prefs} change={change} close={closePage} openHistory={history.go} workspaces={workspaces}
+      {page && page !== 'tour' && <SettingsDialog c={chats} page={page} setPage={setPage} prefs={prefs} change={change} close={closePage} openHistory={history.go}
         historyData={history.data} backupInput={(kind,action)=>{
           const extra={};
           if(action==='export'&&(kind==='files'||kind==='all')) {

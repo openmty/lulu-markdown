@@ -1,13 +1,12 @@
 import React,{useEffect,useState} from 'react';
-import {ArrowLeft,History,Plus,Star,Settings,Archive,RotateCcw,FileText,Search,ChevronDown,Trash2,Filter,GitCompare,Download,FolderClock} from 'lucide-react';
+import {ArrowLeft,History,Star,Settings,Archive,RotateCcw,FileText,Search,ChevronDown,Trash2,Filter,GitCompare,Download,FolderClock} from 'lucide-react';
 import {t} from '../shared/i18n.js';
-import {Caption} from './setting-help.js';
 import {normalize} from '../shared/history-diff.js';
 import {call,changed,bytes,basename} from './history-client.js';
-import {sizes,date,types,label,title,status,warning,Modal,Metadata,Metrics,MiniDiff,privacy,tip} from './history-ui.js';
+import {sizes,date,types,label,title,status,warning,Modal,Metadata,Metrics,MiniDiff,tip} from './history-ui.js';
 import {HistoryRows,RowMenu} from './history-timeline.js';
 import {Preview,Images,Diff} from './history-view.js';
-import {StorageMeter,HistoryCleanup,StorageDashboard,Options} from './history-storage.js';
+import {StorageMeter,StorageDashboard} from './history-storage.js';
 import './history.css';
 export {HistoryStatus,HistoryForm} from './history-ui.js';
 
@@ -16,39 +15,9 @@ const inRange=(v,from,to)=>(!from||dayKey(v.time)>=from)&&(!to||dayKey(v.time)<=
 function Dates({from,start,to,end}) {
   return <div className="hrow hdates"><input type="date" value={from} max={to} onChange={e=>start(e.target.value)}/>–<input type="date" min={from} value={to} onChange={e=>end(e.target.value)}/></div>;
 }
-function Storage({h,d,close,disable}) {
-  const {config}=h.data;
-  const [opts,update]=useState({...config,...d?.options});
-  const [inherit,reset]=useState(d&&!Object.keys(d.options).length);
-  if(!d)return <Modal title="管理存储空间" close={close}>
+function Storage({h,close}) {
+  return <Modal title="管理存储空间" close={close}>
     <StorageDashboard data={h.data} refresh={h.refresh} open={id=>{close();h.go(id);}}/>
-  </Modal>;
-  return <Modal title="此文件的设置" close={close} submit={async()=>{
-    const changes=Object.fromEntries(Object.entries(opts).filter(([k,v])=>!['quota','cleanup','trashDays'].includes(k)&&v!==config[k]));
-    await call('settings',{id:d.id,options:inherit?{}:changes});await h.refresh();
-  }}>
-    <strong title={d.path}>{basename(d.path)}</strong>
-    <Metrics items={[['已用空间',sizes(d.size)],['独占空间',sizes(d.unique)],['共享空间',sizes(d.size-d.unique)]]}/>
-    <label><input type="checkbox" checked={inherit} onChange={e=>reset(e.target.checked)}/><Caption name="使用全局设置"/></label>
-    {!inherit&&<Options opts={opts} update={update}/>}
-    <HistoryCleanup d={d} refresh={h.refresh}/>
-    {!d.deleted&&d.state!=='off'&&<button className="herror" type="button" onClick={disable}>{t('关闭版本管理')}</button>}
-    <small>{t(privacy)}</small>
-  </Modal>;
-}
-function Disable({h,d,close,backup}) {
-  const [purge,set]=useState(false);
-  return <Modal title="关闭版本管理" close={close} action="确认关闭" submit={async()=>{
-    if(purge&&!window.confirm(t('永久清除所选历史记录？'))) return false;
-    await call(purge?'remove':'state',{id:d.id,state:'off',exclude:true});await h.refresh();
-    if(purge)h.go();
-  }}>
-    <strong>{basename(d.path)}</strong>
-    <small>{t('在文件菜单中排除敏感文档。排除优先于所有记录范围，已有历史会保留。')}</small>
-    <Metrics items={[['历史版本',d.count],['星标',d.stars],['图片资源',d.pictures],['可释放',sizes(d.unique)]]}/>
-    <label><input type="radio" checked={!purge} onChange={()=>set(false)}/>{t('停止记录并保留已有版本')}</label>
-    <label><input type="radio" checked={purge} onChange={()=>set(true)}/>{t('同时清除全部历史记录')}</label>
-    <button type="button" className="btn" onClick={backup}>{t('备份历史')}</button>
   </Modal>;
 }
 export function HistoryDelete({request,answer}) {
@@ -105,13 +74,15 @@ function Import({h,archive:a,close}) {
 function Center({h,run,modal}) {
   const [query,search]=useState(''),[filter,choose]=useState('all'),[sort,order]=useState('updated'),[picked,pick]=useState([]);
   const {docs,total}=h.data;
-  const filters={all:'全部',recent:'最近',star:'星标',paused:'已暂停',missing:'文件缺失',deleted:'已删除',off:'已关闭'};
+  const filters={all:'全部',recent:'最近',star:'星标',missing:'文件缺失',deleted:'已删除'};
+  if(docs.some(d=>d.state==='paused'))filters.paused='已暂停';
+  if(docs.some(d=>d.state==='off'))filters.off='已关闭';
   const matches=(d,key)=>key==='all'||(key==='deleted'?d.deleted:!d.deleted&&(key==='recent'?Date.now()-d.updated<7*86400000:d.state===key||d[key]));
   const rows=docs.filter(d=>matches(d,filter)&&[d.path,d.named,...d.paths.map(p=>p.path)].join(' ').toLowerCase().includes(query.toLowerCase()))
     .sort((a,b)=>sort==='name'?basename(a.path).localeCompare(basename(b.path)):b[sort]-a[sort]);
   return <>
     <div className="hrow hhead"><FolderClock size={18}/><strong>{t('历史中心')}</strong><i/>
-      <button disabled={h.off} onClick={()=>run(async()=>{const a=await call('importPreview');if(a)modal({archive:a});})}><Archive size={14}/>{t('导入历史')}</button>
+      <button onClick={()=>run(async()=>{const a=await call('importPreview');if(a)modal({archive:a});})}><Archive size={14}/>{t('导入历史')}</button>
       <button onClick={()=>modal('storage')}><Settings size={14}/>{t('管理存储空间')}</button>
     </div>
     <StorageMeter data={h.data} compact/>
@@ -258,7 +229,6 @@ function Timeline({h,d,run,exportDocument,theme,modal,dialog,close}) {
     return ()=>{active=false;};
   },[comparison,right,mode,version,h.visible,rev,d.updated,!!offline,d.path,h.files.length]);
   useEffect(()=>{
-    if(intent.current==='settings'){intent.current=null;modal('file');}
     if(intent.current==='recover'&&v&&tab){intent.current=null;restore();}
   },[v,tab]);
   useEffect(()=>{if(!h.visible)showCurrent(null);},[h.visible]);
@@ -268,7 +238,6 @@ function Timeline({h,d,run,exportDocument,theme,modal,dialog,close}) {
     if(await fetch(action,p)===null)return;
     showMenu('');update();
   };
-  const setState=state=>run(()=>change('state',{state}));
   const pick=i=>{showCurrent(null);locate(0);choose(i.id);swap(false);if(right===i.id)against(offline?'previous':'');};
   function restore(partial,single,relink) {
     if(!tab)return;
@@ -322,10 +291,6 @@ function Timeline({h,d,run,exportDocument,theme,modal,dialog,close}) {
 
   const controls=<div className="hmenu">
     {!offline&&<button onClick={()=>h.openDoc(path)}>{t('打开文件')}</button>}
-    {!offline&&!d.blocked&&<button onClick={()=>setState(d.state==='active'?'paused':'active')}>{t(d.state==='active'?'暂停记录':'继续记录')}</button>}
-    {!offline&&!d.blocked&&d.automatic&&<button onClick={()=>setState('manual')}>{t('手动启用此文件')}</button>}
-    {!offline&&d.state!=='off'&&<button onClick={()=>{showMenu('');modal('disable');}}>{t('关闭版本管理')}</button>}
-    <button onClick={()=>{showMenu('');modal('file');}}><Settings size={13}/>{t('此文件的设置')}</button>
     <button onClick={()=>{showMenu('');modal('backup');}}><Archive size={13}/>{t('备份历史')}</button>
     <button onClick={()=>run(()=>change('link'))}>{t('重新关联文件')}</button>
     <button onClick={()=>run(()=>change('check',{confirmed:!!d.missing&&window.confirm(t('若原路径已有其他文件，将其关联到此历史？'))}))}>{t('重新检查')}</button>
@@ -339,11 +304,8 @@ function Timeline({h,d,run,exportDocument,theme,modal,dialog,close}) {
       <strong title={path}>{basename(path)}</strong><small>{status(d)} · {versions.length}</small>
       <i/>
       {warning(d)&&<small className="herror" title={warning(d)}>{warning(d)}</small>}
-      {h.off?<button onClick={h.settings}>{t('记录范围')}</button>:
-        d.blocked==='scope'?<button onClick={()=>setState('active')}>{t('手动启用此文件')}</button>:
-        d.blocked==='excluded'?<button onClick={()=>d.deleted?setState('active'):h.exclude(path,false)}>{t('取消版本排除')}</button>:
-        offline?<><button onClick={()=>recover(true)}>{t('恢复到原位置')}</button><button onClick={()=>recover(false)}>{t('恢复到新位置')}</button></>:
-        <button className="btn primary" data-history="create" onClick={()=>h.open(path,true)}><Plus size={14}/>{t('创建版本')}</button>}
+      {d.blocked||d.state==='paused'?<button onClick={()=>run(()=>change('state',{state:'active'}))}>{t('开启自动记录')}</button>:
+        offline&&<><button onClick={()=>recover(true)}>{t('恢复到原位置')}</button><button onClick={()=>recover(false)}>{t('恢复到新位置')}</button></>}
       <div className="hmenubox"><button onClick={()=>showMenu(menu==='file'?'':'file')} title={t('管理版本')}><Settings size={16}/><ChevronDown size={12}/></button>
         {menu==='file'&&controls}</div>
     </div>
@@ -353,7 +315,7 @@ function Timeline({h,d,run,exportDocument,theme,modal,dialog,close}) {
           <button aria-pressed={star} title={t('仅星标')} onClick={()=>only(!star)}><Star size={14}/></button>
           <button aria-pressed={more} title={t('筛选')} onClick={()=>expand(!more)}><Filter size={14}/></button></div>
         {more&&<div className="hfilters">
-          <select value={kind} onChange={e=>filter(e.target.value)}><option value="">{t('全部')}</option>{Object.entries(types).map(([k,n])=><option value={k} key={k}>{t(n)}</option>)}</select>
+          <select value={kind} onChange={e=>filter(e.target.value)}><option value="">{t('全部')}</option>{Object.entries(types).filter(([k])=>k!=='manual'||versions.some(v=>v.kind==='manual')).map(([k,n])=><option value={k} key={k}>{t(n)}</option>)}</select>
           <Dates {...{from,start,to,end}}/>
         </div>}
         <HistoryRows {...{rows,version,pick,tab,d,offline,current,openCurrent}} visible={h.visible} action={rowAction} more={menu} setMore={showMenu}/>
@@ -396,8 +358,6 @@ function Timeline({h,d,run,exportDocument,theme,modal,dialog,close}) {
       </div>
     </div>
     {dialog?.edit&&<Edit v={dialog.edit} {...{h,d}} close={()=>{close();update();}}/>}
-    {dialog==='file'&&<Storage {...{h,d,close}} disable={()=>modal('disable')}/>}
-    {dialog==='disable'&&<Disable {...{h,d,close}} backup={()=>modal('backup')}/>}
     {dialog==='backup'&&<Backup {...{h,d,close,versions}}/>}
     {dialog?.restore&&<ConfirmRestore {...{h,d,close}} {...dialog.restore}/>}
     {dialog?.insert&&<InsertChoice {...dialog.insert} {...{restore,close}}/>}

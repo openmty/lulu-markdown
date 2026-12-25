@@ -29,6 +29,7 @@ const server = createServer(async (req,res) => {
   for await (const chunk of req) raw += chunk;
   const call = {path:req.url, auth:req.headers.authorization, body:raw && JSON.parse(raw)};
   calls.push(call);
+  if (req.url === '/api/show') return res.end(JSON.stringify(call.body.model==='no-levels'?{}:{thinking:{values:['low','medium','high']}}));
   if (req.url === '/api/tags') return res.end(JSON.stringify({models:[{name:'local-demo'}]}));
   if (req.url === '/v1/models') return res.end(JSON.stringify({data:[{id:'compat-demo'}]}));
   if (req.url === '/api/chat') {
@@ -87,15 +88,23 @@ async function test() {
     }
     throw Error(expr+'\n'+await run('document.body.innerText.slice(-900)'));
   };
-  const shot = async name => {
+  const shot = async (name,rect) => {
     await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
     await win.webContents.capturePage(undefined,{stayHidden:true});
     await wait(350);
-    const img = await win.webContents.capturePage(undefined,{stayHidden:true});
+    const img = await win.webContents.capturePage(rect,{stayHidden:true});
     await fs.writeFile(path.join(out,'ai-'+name+'.png'),img.toPNG());
   };
   const click = selector => run('q('+JSON.stringify(selector)+').click()');
   const ai = name => click('[data-ai='+name+']');
+  const selectModel = async id => {
+    await ai('switch');
+    await until('!!field("pick-model")');
+    await ai('pick-model');
+    await until('!!q(".model-models")');
+    await click('[data-profile="'+id+'"]');
+  };
+  const escape = () => run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
   const fill = (name,value) => run('fill('+JSON.stringify(name)+','+JSON.stringify(value)+')');
   const config = () => run('lulu.ai("read").then(r=>r.config)');
   const secret = 'mock-credential';
@@ -149,6 +158,28 @@ async function test() {
   assert.ok(await run('field("scope").title==="发送范围" && !!q(".ai-scope .setting-help")'));
   await shot('auto-linked');
   const data = await config();
+  assert.ok(await run('!!q(".ai-send .model-trigger") && !q(".ai-provider")'));
+  const crop = await run('(()=>{const r=q(".ai-composer").getBoundingClientRect();return {x:Math.floor(r.left)-9,y:Math.floor(r.bottom)-215,width:Math.floor(r.width)+18,height:225}})()');
+  await run('field("switch").dispatchEvent(new MouseEvent("mouseover",{bubbles:true}))');
+  await until('!!q(".model-tip kbd")');
+  await shot('model-tip',crop);
+  await ai('switch');
+  await until('field("effort")?.max==="3"');
+  await fill('effort','3');
+  await until('field("switch").textContent.includes("极高")');
+  await shot('model-effort',crop);
+  await ai('pick-model');
+  await until('!!q(".model-models")');
+  assert.equal(await run('q(".model-models [aria-checked=true]").dataset.profile'),data.active);
+  await shot('model-list',crop);
+  await escape();
+  await until('!!field("effort")');
+  await escape();
+  await until('!q(".model-popup")');
+  await run('document.body.dispatchEvent(new KeyboardEvent("keydown",{ctrlKey:true,metaKey:true,shiftKey:true,key:"M",bubbles:true}))');
+  await until('!!field("effort")');
+  await run('field("input").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
+  await until('!q(".model-popup")');
   assert.equal(data.profiles.length,2);
   assert.equal(data.profiles[1].hasKey,true);
   assert.equal(data.profiles[1].autoComplete,false);
@@ -174,6 +205,7 @@ async function test() {
   await until('!!q(".ai-activity[data-phase=waiting]")');
   for (let i=0;!reviewResponse && i<100;i++) await wait(20);
   assert.ok(reviewResponse);
+  assert.equal(calls.at(-1).body.reasoning_effort,'xhigh');
   await until('!!q(".ai-phase time") && q(".ai-phase time").textContent!=="00:00"');
   sendPart(reviewResponse,{reasoning_content:thought});
   await until('q(".ai-thought-body")?.textContent.includes("审阅进度样例")');
@@ -193,10 +225,15 @@ async function test() {
   await ai('thinking');
   await until('q(".ai-thought-body")?.textContent.includes("审阅进度样例")');
   await shot('thought-done');
+  await ai('switch');
+  await ai('reset-effort');
+  await until('field("switch").textContent.includes("默认")');
+  await escape();
   await fill('input','显示审阅结论');
   await ai('send');
   await until('document.querySelectorAll(".ai-turn").length===2 && !field("export").disabled');
   assert.ok(!JSON.stringify(calls.at(-1)).includes(thought));
+  assert.ok(!('reasoning_effort' in calls.at(-1).body));
 
   for (const mode of ['preview','code']) {
     await ai('new');
@@ -406,12 +443,19 @@ async function test() {
     assert.equal(await run('!!field("insert") || q(".ai-error").textContent.includes("secret-provider")'),false);
   }
   await ai('new');
-  await fill('switch',data.profiles[0].id);
+  await selectModel(data.profiles[0].id);
+  await until('field("switch").textContent.includes("local-demo")');
+  await ai('switch');
+  await until('field("effort")?.max==="2"');
+  assert.deepEqual(calls.at(-1).body,{model:'local-demo'});
+  await fill('effort','2');
+  await escape();
   await fill('action','0');
   await fill('input','简体中文');
   await ai('send');
   await until('!!field("insert")');
   assert.equal(calls.at(-1).path,'/api/chat');
+  assert.equal(calls.at(-1).body.think,'high');
   assert.equal(calls.at(-1).body.messages.at(-1).content,'改写为简体中文');
   assert.ok(await run('!!field("thinking") && !q(".ai-reply").textContent.includes("审阅进度样例")'));
   assert.equal(calls.at(-1).auth,undefined);
@@ -455,9 +499,12 @@ async function test() {
   assert.equal(await run(chart),reply);
   await click('.ai-header button:nth-last-child(2)');
   await until('!!field("remember")');
+  assert.equal(await run('field("profiles").value'),data.active);
   await ai('remember');
   await ai('save');
   await until('!q(".settings-dialog")');
+  assert.equal((await config()).active,data.active);
+  assert.equal(await run('field("switch").value'),data.profiles[0].id);
   reply = '**私有回答**\n\n![private]('+url+'/do-not-load)\n\n<script>alert(1)</script>';
   await fill('input','单独的历史消息');
   await ai('send');
@@ -468,11 +515,11 @@ async function test() {
   assert.ok(!local.includes('私有回答') && !local.includes('单独的历史消息'));
   const history = await run('lulu.ai("library")');
   assert.ok(history.ok&&history.all.some(s=>s.turns?.some(m=>m.answer.includes('私有回答')))&&!JSON.stringify(history).includes(thought));
-  await fill('switch',data.profiles[1].id);
+  await selectModel(data.profiles[1].id);
   await until('!!q("[data-chat=continue]")');
   await click('[data-chat=continue]');
   await until('!!q(".ai-reply strong") && !field("switch").disabled');
-  await fill('switch',data.profiles[0].id);
+  await selectModel(data.profiles[0].id);
   await click('[data-chat=continue]');
   await ai('new');
   await until('!field("switch").disabled && !q(".ai-reply")');
@@ -520,6 +567,20 @@ async function test() {
   assert.equal(await run('q(".chat-link").title'),firstLink);
   assert.equal(await run('field("input").value'),'未发出的草稿');
   await switchDoc('发布计划.md');
+  const fileChat=async(file,label)=>{
+    await run('Array.from(document.querySelectorAll(".file-node")).find(el=>el.innerText.includes('+JSON.stringify(file)+')).querySelector(".tree-dots").click()');
+    await until('!!q(".node-menu-item")');
+    await run('Array.from(document.querySelectorAll(".node-menu-item")).find(el=>el.innerText=== '+JSON.stringify(label)+').click()');
+    await until('!q(".node-menu")');
+  };
+  const beforeLink=calls.length;
+  await fileChat('other.md','查看此文件的对话');
+  await until('q(".chat-filters .btn")?.innerText.includes("other.md")');
+  await fileChat('发布计划.md','查看此文件的对话');
+  await until('q(".chat-filters .btn")?.innerText.includes("发布计划.md")');
+  await fileChat('other.md','为此文件新建对话');
+  await until('q(".chat-link")?.textContent.includes("other.md") && field("scope").value==="none"');
+  assert.equal(calls.length,beforeLink);
   await ai('new');
   const ask=async(n,question)=>{
     reply='第'+n+'轮验证';
@@ -582,6 +643,10 @@ async function test() {
   await click('.chat-center .chat-select');
   await until('!!q(".ai-panel.expanded")&&document.querySelectorAll(".ai-turn").length===15');
   assert.equal(await run('q(".chat-link").title'),firstLink);
+  await ai('switch');
+  await until('!!field("pick-model")');
+  assert.ok(await run('q(".model-effort").getBoundingClientRect().bottom<field("switch").getBoundingClientRect().top'));
+  await escape();
   await chatClick('expand');
   await until('!!q(".ai-panel:not(.expanded)")');
   await ai('new');
@@ -616,6 +681,38 @@ async function test() {
   await until('q(".chat-link")?.textContent.includes("Linked workspace")');
   await shot('nord');
   assert.equal(await run('document.documentElement.scrollWidth>innerWidth || q(".ai-panel").scrollWidth>q(".ai-panel").clientWidth+1'),false);
+  // Exercise a scrollable menu, long names and models without adjustable levels.
+  await click('.ai-header button:nth-last-child(2)');
+  await until('!!field("profiles")');
+  for (let i=0;i<11;i++) {
+    await click('.ai-settings .ai-row button.btn');
+    await fill('endpoint',url);
+    await fill('model',i===0?'no-levels':i===10?'local-preview-very-long-model-name-for-a-small-sidebar':'demo-'+i);
+  }
+  await ai('save');
+  await until('field("switch")?.textContent.includes("local-preview")');
+  assert.ok(await run('q(".ai-send").scrollWidth<=q(".ai-send").clientWidth+1 && q(".model-trigger span").clientWidth>36'));
+  await ai('switch');
+  await until('!!field("effort")');
+  await fill('effort','2');
+  const dark=await run('(()=>{const r=q(".ai-composer").getBoundingClientRect();return {x:Math.floor(r.left)-10,y:Math.floor(r.bottom)-395,width:Math.floor(r.width)+20,height:404}})()');
+  await shot('model-dark',dark);
+  await ai('pick-model');
+  await until('q(".model-models")?.scrollTop>0');
+  assert.ok(await run('q(".model-models").scrollWidth<=q(".model-models").clientWidth+1'));
+  await shot('model-scroll',dark);
+  await run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Home",bubbles:true}))');
+  await until('document.activeElement===field("default-model")');
+  const more=await config();
+  await click('[data-profile="'+more.profiles[2].id+'"]');
+  await until('field("switch").textContent.includes("no-levels")');
+  await ai('switch');
+  await until('q(".model-effort small")?.textContent.includes("no adjustable")');
+  assert.equal(await run('!!field("effort")'),false);
+  await ai('pick-model');
+  await ai('default-model');
+  await until('field("switch").textContent.includes("local-preview")');
+  assert.ok(await run('field("switch").textContent.includes("High")'));
   assert.equal(await fs.readFile(path.join(notes,'发布计划.md'),'utf8'),sample);
   console.log('AI settings, credentials, protocols, completion, review, attachments, vision, templates, usage, undo, privacy, stop and Mermaid passed.');
 }

@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {ArrowLeft,History,MessageSquare,Brain,Plus,Pin,Star,Archive,Trash2,RotateCcw,Maximize2,Minimize2,MoreHorizontal,Download,GitBranch,BarChart3,Pencil,Shield,FileText,Folder,Unlink} from 'lucide-react';
+import {ArrowLeft,History,MessageSquare,MessageSquarePlus,MessageSquareText,Brain,Plus,Pin,Star,Archive,Trash2,RotateCcw,Maximize2,Minimize2,MoreHorizontal,Download,GitBranch,BarChart3,Pencil,Shield,FileText,Folder,Unlink} from 'lucide-react';
 import {t} from '../shared/i18n.js';
 import {basename,stats,within,isPrivate,modelKey,pathId} from '../shared/conversations.js';
 import {Caption} from './setting-help.js';
@@ -8,8 +8,13 @@ import {citedMarkdown} from './knowledge-rag.js';
 import {sizes} from './history-storage.js';
 
 export function chatActions(path,type) {
-  return [['new','新建关联对话',MessageSquare],['history','查看关联对话',History],['memory','AI 记忆',Brain]]
-    .map(([action,name,Icon])=>({label:t(name),icon:<Icon size={13}/>,run:()=>window.dispatchEvent(new CustomEvent('lulu-chat',{detail:{path,type,action}}))}));
+  const file=type==='document';
+  return [
+    ['new',file?'为此文件新建对话':'为此工作区新建对话',MessageSquarePlus,'新对话会记住关联位置，不会自动发送正文。'],
+    ['history',file?'查看此文件的对话':'查看此工作区的对话',MessageSquareText,'只显示关联到这里的对话，点击一条即可继续。'],
+    ['memory','AI 记忆',Brain],
+  ].map(([action,name,Icon,hint])=>({label:t(name),hint:hint&&t(hint),icon:<Icon size={13}/>,
+    run:()=>window.dispatchEvent(new CustomEvent('lulu-chat',{detail:{path,type,action}}))}));
 }
 export function IconButton({icon:Icon,label,...props}) {
   return <button type="button" className="icon-btn" title={t(label)} aria-label={t(label)} {...props}><Icon size={15}/></button>;
@@ -21,7 +26,9 @@ const preset={all:'全部',document:'当前文档',workspace:'工作区',free:'�
 const days=['今天','昨天','最近 7 天','最近 30 天','更早'];
 export function ChatList({c,center=false}) {
   const [filter,choose]=useState('all'),[query,search]=useState(''),[order,sort]=useState('updated'),[model,pick]=useState('');
-  const [link,setLink]=useState(center?'':c.linked),[from,since]=useState(''),[files,attach]=useState(false);
+  const [centerLink,setLink]=useState('');
+  const link=center?centerLink:c.linked;
+  const [from,since]=useState(''),[files,attach]=useState(false);
   const [selected,select]=useState([]),[limit,more]=useState(40),[matches,setMatches]=useState(new Map());
   const [exports,exportList]=useState(null);
   const rows=c.sessions.filter(s=>s.turns.length&&!isPrivate(s));
@@ -75,7 +82,7 @@ export function ChatList({c,center=false}) {
       <button className="btn" onClick={()=>c.create()}><Plus size={15}/>{t('新建对话')}</button></div>:
       <ChatHead c={c}>{t('对话历史')}</ChatHead>}
     <div className="chat-filters">
-      {!center&&link&&<button type="button" className="btn" title={link} onClick={()=>setLink('')}>{basename(link)} ×</button>}
+      {!center&&link&&<button type="button" className="btn" title={link} onClick={()=>c.linkedHistory()}>{basename(link)} ×</button>}
       <input type="search" data-chat="search" value={query} placeholder={t('搜索对话')} onChange={e=>search(e.target.value)}/>
       <select value={filter} data-chat="filter" onChange={e=>{choose(e.target.value);more(40);select([]);}}>
         {Object.entries(preset).map(([k,v])=><option key={k} value={k}>{t(v)}</option>)}</select>

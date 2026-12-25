@@ -18,6 +18,18 @@ function setup(t) {
   writeFileSync(file,'\uFEFF# A\r\n');
   return {dir,file,store,run:(action,p={})=>store.run(action,{path:file,...p})};
 }
+test('enabling history again preserves automatic scope and never adds a manual snapshot',async t=>{
+  const {store,run,file}=setup(t);
+  const id=await run('firstEdit',{text:readFileSync(file,'utf8')});
+  assert.ok(id);
+  assert.equal(await run('enable'),id);
+  assert.equal(store.doc(id).automatic,true);
+  assert.deepEqual(store.versions(id).map(v=>v.kind),['initial']);
+  await run('state',{state:'paused'});
+  await run('enable');
+  assert.equal(store.doc(id).state,'paused');
+  assert.equal(store.versions(id).length,1);
+});
 test('a draft matching a manual checkpoint recovers that text instead of an older draft',async t=>{
   const {store,run}=setup(t);
   const id=await run('enable');
@@ -425,14 +437,12 @@ test('large histories, long Markdown and on-demand access to a hundred images',a
   assert.match((await run('media',{id,version:v.id,hash})).url,/^data:image/);
 });
 
-test('first edits are opt-in, deduplicated and preserve the pre-save contents and images',async t=>{
+test('first edits are automatic, deduplicated and preserve the pre-save contents and images',async t=>{
   const {dir,file,store,run}=setup(t);
   const before='\uFEFF正文 ![x](a.svg)\r\n';
   writeFileSync(file,before);writeFileSync(path.join(dir,'a.svg'),'<svg>one</svg>');
   const edit={text:before,revision:sha(before)};
-  assert.equal(store.config.scope,'manual');
-  assert.equal(await run('firstEdit',edit),undefined);
-  await run('settings',{options:{scope:'all'}});
+  assert.equal(store.config.scope,'all');
   await run('poll');
   assert.equal(store.docs().length,0);
   writeFileSync(file,'saved immediately');
@@ -445,48 +455,56 @@ test('first edits are opt-in, deduplicated and preserve the pre-save contents an
   await run('record',{kind:'save',text:'saved immediately'});
   assert.equal(store.versions(id).length,2);
   await run('settings',{options:{scope:'manual'}});
-  assert.equal(store.list().docs[0].blocked,'scope');
-  await run('record',{kind:'draft',text:'hidden'});
-  assert.equal(store.versions(id).length,2);
-  await run('state',{state:'active'});
-  assert.ok(await run('record',{kind:'draft',text:'manual draft'}));
+  assert.equal(store.list().docs[0].blocked,'');
+  assert.ok(await run('record',{kind:'draft',text:'draft'}));
 });
 
-test('workspace scope respects directory boundaries, unmount and explicitly enabled files',async t=>{
+test('first edits cover workspace and temporary Markdown files regardless of legacy scope',async t=>{
   const {dir,file,store,run}=setup(t);
-  const {mkdirSync}=await import('node:fs');
   const root=path.join(dir,'notes'),other=path.join(dir,'notes-backup');
   mkdirSync(root);mkdirSync(other);
   const a=path.join(root,'a.mdx'),b=path.join(other,'b.markdown');
   writeFileSync(a,'same');writeFileSync(b,'same');
-  const manual=await run('enable');
-  await run('settings',{options:{scope:'workspaces',roots:[root]}});
+  const legacy={...store.config,scope:'workspaces',roots:[root],merge:17};
+  await run('backup:configure',{config:legacy,excluded:[]});
+  assert.equal(store.config.scope,'all');
+  assert.deepEqual(store.config.roots,[]);
+  assert.equal(store.config.merge,17);
   const edit=path=>run('firstEdit',{path,text:'same',revision:sha('same')});
-  assert.equal(await edit(b),undefined);
+  assert.equal(await edit(path.join(root,'a.txt')),undefined);
+  assert.ok(await edit(file));
+  assert.ok(await edit(b));
   const auto=await edit(a);
   assert.ok(auto);
   const moved=path.join(other,'moved.md');
   renameSync(a,moved);await run('relocate',{path:a,to:moved});
-  assert.equal(store.list().docs.find(d=>d.id===auto).blocked,'scope');
-  await run('settings',{options:{roots:[root,other]}});
-  assert.ok(!store.list().docs.find(d=>d.id===auto).blocked);
-  await run('unmount',{path:other});
-  assert.equal(store.list().docs.find(d=>d.id===auto).blocked,'scope');
-  assert.ok(!store.list().docs.find(d=>d.id===manual).blocked);
-  assert.equal(store.doc(manual).path,file);
+  assert.equal(store.list().docs.find(d=>d.id===auto).blocked,'');
+  assert.ok(await run('record',{path:moved,kind:'save',text:'new text'}));
 });
 
-test('global off and exclusions prevent recording through all writers without backfilling',async t=>{
+test('upgrading a disabled profile enables recording without backfilling past edits',async t=>{
   const {dir,file,store,run}=setup(t);
   const id=await run('enable',{name:'retained'});
-  await run('settings',{options:{scope:'off'}});
-  for(const kind of ['save','draft','manual','ai','diagram','restore'])assert.equal(await run('record',{kind,text:'private'}),undefined);
-  await assert.rejects(run('enable'),/记录范围/);
-  await assert.rejects(run('restore',{id,version:store.versions(id)[0].id}),/记录范围/);
-  writeFileSync(file,'no history');
-  await run('poll');await run('settings',{options:{scope:'all'}});await run('poll');
-  assert.equal(store.versions(id).length,1);
+  store.db.prepare('INSERT OR REPLACE INTO config VALUES(1,?)').run(JSON.stringify({...store.config,scope:'off',draft:15}));
+  store.db.close();
+  writeFileSync(file,'pre-upgrade');
+  const reopened=new HistoryStore(path.join(dir,'lib'));
+  store.db=reopened.db;
+  await reopened.run('poll');
+  assert.equal(reopened.versions(id).length,1);
+  assert.equal(reopened.config.draft,15);
+  assert.equal(reopened.config.scope,'all');
+  assert.equal(JSON.parse(reopened.db.prepare('SELECT data FROM config').get().data).scope,'all');
+  assert.ok(await reopened.run('record',{path:file,kind:'save',text:'next edit'}));
+});
+
+test('legacy exclusions prevent recording through all writers without backfilling',async t=>{
+  const {dir,file,store,run}=setup(t);
+  const id=await run('enable',{name:'retained'});
   await run('exclude',{on:true});
+  for(const kind of ['save','draft','manual','ai','diagram','restore'])assert.equal(await run('record',{kind,text:'private'}),undefined);
+  await assert.rejects(run('enable'),/已排除/);
+  await assert.rejects(run('restore',{id,version:store.versions(id)[0].id}),/已排除/);
   writeFileSync(file,'still private');
   await run('poll');await run('record',{kind:'ai',text:'private'});
   await run('settings',{options:{scope:'manual'}});await run('settings',{options:{scope:'all'}});

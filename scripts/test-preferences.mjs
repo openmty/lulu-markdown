@@ -213,10 +213,10 @@ async function runTest() {
   await helpTopics('允许的服务地址');
   await click('[data-page=history]');
   await until('!!q(".hst-settings .hopts")');
-  await helpTopics('记录范围','已排除的文件','已用空间','history.check.save','history.merge','history.draft','history.check.draft',
+  assert.ok(await run('!q(".hst-exclusions")'));
+  assert.ok(await run('!q(".hst-modes,.hst-roots,[data-scope]")&&!q(".hst-settings").innerText.includes("记录范围")'));
+  await helpTopics('已用空间','history.check.save','history.merge','history.draft','history.check.draft',
     'history.check.ai','history.check.external','history.check.watchImages','history.days','history.trashDays','history.quota','history.check.cleanup');
-  await click('[data-scope=workspaces]');
-  await helpTopics('指定工作区');
   await run('q(\'[data-help="history.quota"]\').scrollIntoView({block:"end"})');
   await delay(120);
   await run('q(\'[data-help="history.quota"]\').dispatchEvent(new FocusEvent("focusin",{bubbles:true}))');

@@ -154,7 +154,6 @@ export function importMigration(store,{source,password,token,kind,directory,fold
           const {config,excluded}=header.history;
           const clean=settings(config,true);
           validate(Object.keys(store.config).every(k=>k in clean)&&Array.isArray(excluded)&&excluded.every(documentPath));
-          clean.roots=clean.roots.map(r=>files.map(r)||r);
           result.history=restoreHistory(store,reader,token,settings,pathKey,{
             map:files.map,config:clean,excluded,restoreIndex,
             commit(combined) {

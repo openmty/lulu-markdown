@@ -151,8 +151,8 @@ async function capture() {
     .replace(/^.*\*\*Redis\*\*.*$/m,en?'Each request queries the database for the destination URL.':'每次收到短链接请求时，直接查数据库获取目标地址。')
     .replace(/  const cached = [^\n]+\n  if \(cached\) return cached\n/,'');
   await checkpoint('enable',{name:'V1.0',note:en?'First design':'初版设计'});
-  await checkpoint('record',{kind:'manual',text:earlier,name:'V1.1',note:en?'Database lookup':'数据库查询流程',star:true});
-  await checkpoint('record',{kind:'manual',text:sample,name:'V1.2',note:en?'Add Redis caching':'加入 Redis 缓存'});
+  await checkpoint('record',{kind:'save',text:earlier,name:'V1.1',note:en?'Database lookup':'数据库查询流程',star:true});
+  await checkpoint('record',{kind:'save',text:sample,name:'V1.2',note:en?'Add Redis caching':'加入 Redis 缓存'});
   await run('window.dispatchEvent(new Event("history-refresh"))');
   await until('q("[data-action=history-status]")?.innerText.includes("V1.2")');
   await click('[data-action=history]');
@@ -255,12 +255,8 @@ async function capture() {
   }
   await click('[data-page=history]');
   await until('q(".hst-meter b")?.innerText==="12.5%"');
-  await until('q("[data-scope=manual]")?.ariaPressed==="true"');
-  await click('[data-scope=workspaces]');
-  await until('!!q(".hst-roots input")');
-  await click('.hst-roots input');
-  await click('.hst-save button');
-  await until('q(".hst-save [role=status]").textContent.length>0');
+  await until('!!q(".hst-settings [data-policy=save]")');
+  assert.equal(await run('!!q(".hst-settings [data-scope]")'),false);
   await shot('history-scope','.settings-dialog');
   await click('.hst-settings .hrow button');
   await until('all("button.hst-entry").length===4');

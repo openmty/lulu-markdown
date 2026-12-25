@@ -34,7 +34,7 @@ function fields(input,stored) {
   return profile;
 }
 function publicConfig(config) {
-  return {...config, profiles:config.profiles.map(({secret,history,...profile}) => ({...profile,hasKey:!!secret}))};
+  return {...config,defaultProfileId:config.active, profiles:config.profiles.map(({secret,history,...profile}) => ({...profile,hasKey:!!secret}))};
 }
 
 const secureError = '系统密钥存储不可用，请检查后重试';
@@ -190,6 +190,14 @@ export function registerAI({getWindow, renderer}) {
     try {
       const current = await load();
       if (action === 'read') return {ok:true,config:publicConfig(current)};
+      // Inspect only an explicitly selected, saved Ollama service. This request
+      // carries no prompt and never occupies or cancels the chat stream.
+      if (action === 'thinkingLevels') {
+        const item=current.profiles.find(p=>p.id===input.profileId);
+        check(current.enabled&&item?.kind==='ollama'&&item.model===input.model&&item.endpoint===input.endpoint);
+        const profile=await profileFor(item,current,false);
+        return {ok:true,levels:await requestAI(profile,action,[],AbortSignal.timeout(6000))};
+      }
       if(action==='library')return {ok:true,...await library.list(current.options)};
       if(action==='updateLibrary') {
         check(!saving,'请先停止当前请求');
@@ -243,7 +251,7 @@ export function registerAI({getWindow, renderer}) {
             }
           }
           sender.send('lulu:ai-text',id,text,part);
-        });
+        },action==='chat'?input.effort:undefined);
         if (controller.signal.aborted) throw new AIError('已停止');
         return action === 'models' ? {ok:true,models:result} : {ok:true,usage:result,answer,thought,omitted};
       } finally {

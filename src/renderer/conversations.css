@@ -1,6 +1,6 @@
 .chat-slot:not([hidden]) {display:flex;min-height:0;flex:1;overflow:hidden;}
 .ai-panel.expanded {flex:1;width:100%;border:none;min-width:0;}
-.expanded :is(.ai-log,.ai-composer,.chat-sheet,.chat-note,.chat-title,.ai-provider,.chat-summary){width:min(96%,900px);align-self:center;box-sizing:border-box;}
+.expanded :is(.ai-log,.ai-composer,.chat-sheet,.chat-note,.chat-title,.chat-summary){width:min(96%,900px);align-self:center;box-sizing:border-box;}
 .chat-title,.chat-subhead,.chat-actions,.chat-filters,.chat-list footer,.chat-card,.memory-card,.chat-meter {
   display:flex;align-items:center;gap:7px;min-width:0;
 }
@@ -54,7 +54,6 @@
 .chat-meter.warn {color:var(--error);}
 .ai-result-tools .chat-note {width:100%;margin:2px;}
 .ai-result-tools {flex-wrap:wrap;}
-.ai-panel .ai-provider {padding:4px 14px;}
 .ai-panel .ai-log {min-height:48px;}
 .ai-panel .ai-header{gap:4px;}
 .ai-panel .ai-header strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}

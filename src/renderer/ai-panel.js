@@ -4,6 +4,7 @@ import {History} from 'lucide-react';
 import {isPrivate,costOf,outsideAssociation} from '../shared/conversations.js';
 import {ChatTitle,ChatList,ChatExport,ChatMenu,ChatTools} from './conversation-ui.js';
 import {Help} from './setting-help.js';
+import {ModelPicker} from './model-picker.js';
 import {useChatRequest} from './chat-request.js';
 import MarkdownIt from 'markdown-it';
 import {protect} from './history-client.js';
@@ -124,8 +125,11 @@ function Tool({label,children,...rest}) {
 export function AIPanel(props) {
   const {config,open,configure,setOpen,c,slot} = props;
   const profile = config?.enabled && config.profiles.find(p => p.id === config.active);
+  const [efforts,setEfforts]=useState({});
+  const choice=profile&&JSON.stringify([profile.id,profile.kind,profile.endpoint,profile.model]);
   if(profile&&(!props.c.ready||!props.c.session))return null;
-  if(profile)return <Conversation {...props} key={props.c.active} profile={profile}/>;
+  if(profile)return <Conversation {...props} key={props.c.active} profile={profile} choice={choice}
+    effort={efforts[choice]||''} setEffort={level=>setEfforts(prev=>({...prev,[choice]:level}))}/>;
   if(!open)return null;
   const session=c.session?.turns.length?c.session:null;
   const panel=<aside className={'ai-panel '+(c.full?'expanded':'')}>
@@ -133,7 +137,7 @@ export function AIPanel(props) {
       <Tool label="对话历史" data-chat="history" onClick={()=>c.linkedHistory()}><History size={16}/></Tool>
       {session&&<Tool label="导出对话" onClick={()=>c.setPanel('export')}><Download size={16}/></Tool>}
       <Tool label="关闭" onClick={() => c.full?c.close("ai:chat:"+c.active):setOpen(false)}><X size={17}/></Tool></div>
-    {c.panel==='history'?<ChatList c={c}/>:c.panel==='export'&&session?<ChatExport c={c}/>:<>
+    {c.panel==='history'?<ChatList key={c.linked} c={c}/>:c.panel==='export'&&session?<ChatExport c={c}/>:<>
       {session?<div className="ai-log"><h3>{session.title}</h3>{session.turns.map(m=><div key={m.id} className="ai-turn">
         <div className="ai-question">{m.question}</div><Reply answer={m.answer}/>
       </div>)}</div>:<div className="ai-welcome"><Sparkles size={28}/><h3>{t('连接你的模型')}</h3>
@@ -144,7 +148,7 @@ export function AIPanel(props) {
   return c.full&&slot?createPortal(panel,slot):panel;
 }
 
-function Conversation({config,open,setOpen,configure,profile,switchProfile,editor,tab,tabs,mode,show,reveal,
+function Conversation({config,open,setOpen,configure,profile,choice,effort,setEffort,switchProfile,editor,tab,tabs,mode,show,reveal,
   knowledgeRequest,consumed,openLibrary,openSource,chatRef,c,slot}) {
   const session=c.session,turns=session.turns;
   const setTurns=value=>c.patch(session.id,{turns:typeof value==='function'?value(turns):value});
@@ -182,7 +186,8 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   const follow = useRef(true);
   const composer = useRef();
   const latest = turns.at(-1);
-  const chat=useChatRequest(c,profile,input,sourceText(),docs,images,request);
+  const chat=useChatRequest(c,profile,input,sourceText(),docs,images,request,
+    completionUsage&&<div>{t('本次补全累计')} · <Usage usage={completionUsage} profile={profile}/></div>);
   function sourceText(){return scope==='document'?tab?.content||'':scope==='selection'?selection?.text||'':'';}
   const busy=request.busy||syncing||attachments.loading||retrieving||chat.working;
   useEffect(()=>{
@@ -268,6 +273,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   }
   function changeModel(id,approved=false) {
     const next=config.profiles.find(m=>m.id===id);
+    if(!next)return;
     if(!config.options.cross&&!approved){c.create({model:next});return;}
     if(!approved&&next.endpoint!==profile.endpoint&&(turns.length||input||source||docs.length||images.length||config.options.memory&&c.memories.length)){
       propose(next);return;
@@ -281,10 +287,10 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
   }
   async function authorize(remember) {
     setSyncing(true);
-    const r=await window.lulu.ai('save',{...config,remember,consent:true});
+    const r=await window.lulu.ai('save',{...config,active:config.defaultProfileId||config.active,remember,consent:true});
     setSyncing(false);ask(false);
     if(!r.ok)return request.setError(r.error);
-    c.setAI(r.config);
+    c.setAI({...r.config,active:profile.id});
     resume.current=true;
   }
   const resume=useRef(false);
@@ -423,7 +429,7 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
         setScope(context?'knowledge':'none');
         setSelection(null);
       }
-    });
+    },effort);
     if(!done)c.patch(session.id,{events:[...(c.current()?.events||[]),{failed:true,model:profile.model,time:Date.now()}]});
     setPending(null);
   }
@@ -472,17 +478,9 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
         <Tool label="设置" onClick={configure}><Settings size={16}/></Tool>
         <Tool label="关闭" onClick={() => c.full?c.close("ai:chat:"+c.active):setOpen(false)}><X size={17}/></Tool>
       </div>
-      {c.panel==='history'?<ChatList c={c}/>:c.panel==='menu'?<ChatMenu c={c} busy={busy} compress={chat.compress}/>:
+      {c.panel==='history'?<ChatList key={c.linked} c={c}/>:c.panel==='menu'?<ChatMenu c={c} busy={busy} compress={chat.compress}/>:
         c.panel==='export'?<ChatExport c={c}/>:chat.details||<>
       <ChatTitle c={c} busy={busy} openSource={openSource}/>
-      <div className="ai-provider">
-        <select disabled={busy} aria-label={t('模型名称')} value={profile.id} data-ai="switch"
-          onChange={e => changeModel(e.target.value)}>
-          {config.profiles.map(p => <option value={p.id} key={p.id}>{p.model} · {new URL(p.endpoint).host}</option>)}
-        </select>
-        <small title={profile.endpoint}>{profile.endpoint}</small>
-        {completionUsage && <small>{t('本次补全累计')} · <Usage usage={completionUsage} profile={profile}/></small>}
-      </div>
       <div className="ai-log" ref={log} onScroll={({currentTarget:el}) => {
         if (request.busy) follow.current = el.scrollHeight-el.clientHeight-el.scrollTop < 36;
       }}>
@@ -581,8 +579,10 @@ function Conversation({config,open,setOpen,configure,profile,switchProfile,edito
         <div className="ai-send">
           <AttachmentTools items={attachments} tabs={tabs} busy={busy}/>
           {chat.meter}
-          {request.busy||retrieving||chat.working ? <button className="btn" data-ai="stop" onClick={()=>{retrieval.current?.abort();chat.stop();request.stop();}}><Square size={13}/>{t('停止')}</button> :
-            <button className="btn primary" data-ai="send" onClick={() => send()} disabled={!canSend||consent||!!switching}><ArrowUp size={15}/>{t('发送')}</button>}
+          <ModelPicker key={choice} profile={profile} config={config} busy={busy||!!switching||consent}
+            level={effort} change={setEffort} pick={changeModel} onOpen={()=>attachments.setPicker(false)}/>
+          {request.busy||retrieving||chat.working ? <button className="btn" data-ai="stop" aria-label={t('停止')} onClick={()=>{retrieval.current?.abort();chat.stop();request.stop();}}><Square size={13}/><span>{t('停止')}</span></button> :
+            <button className="btn primary" data-ai="send" aria-label={t('发送')} onClick={() => send()} disabled={!canSend||consent||!!switching}><ArrowUp size={15}/><span>{t('发送')}</span></button>}
         </div>
       </div>
       </>}

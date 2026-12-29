@@ -1,3 +1,4 @@
+import {Brain} from 'lucide-react';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {History} from 'lucide-react';
@@ -5,6 +6,8 @@ import {isPrivate,costOf,outsideAssociation} from '../shared/conversations.js';
 import {ChatTitle,ChatList,ChatExport,ChatMenu,ChatTools} from './conversation-ui.js';
 import {Help} from './setting-help.js';
 import {ModelPicker} from './model-picker.js';
+import {MemoryTrace,MemoryCommands,LocalMemory} from './memory-chat.js';
+import {effectiveRoot,realm,projectOf,unsafe,skipOnce} from '../shared/memory.js';
 import {useChatRequest} from './chat-request.js';
 import MarkdownIt from 'markdown-it';
 import {protect} from './history-client.js';
@@ -143,6 +146,7 @@ export function AIPanel(props) {
         <div className="ai-question">{m.question}</div><Reply answer={m.answer}/>
       </div>)}</div>:<div className="ai-welcome"><Sparkles size={28}/><h3>{t('连接你的模型')}</h3>
         <p>{t('使用本机 Ollama 或 OpenAI 兼容服务，润色选区、总结全文或生成 Mermaid 图表。')}</p></div>}
+      <LocalMemory c={c}/>
       <button className="btn primary" data-ai="configure" onClick={configure}><Settings size={16}/>{t('配置模型')}</button>
     </>}
   </aside>;
@@ -300,6 +304,11 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
   useEffect(()=>{if(config.consent&&resume.current&&!busy){resume.current=false;void send();}},[config,busy]);
   function changeAction(key) {
     request.setError('');
+    if(key==='learn-style'){
+      c.manageMemory({dialog:'style',sample:selected?.text||tab?.content||'',
+        project:projectOf(c,{link:tab?.path}),boundary:effectiveRoot(c.p,tab?.path)});
+      return;
+    }
     if (key === 'review' || (key === 'format' && scope !== 'selection')) setScope(tab ? 'document' : 'none');
     else if (action === 'review' || action === 'format') setScope('none');
     setAction(key);
@@ -326,8 +335,9 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
       {...turn,issues:resolveIssue(turn.issues,issue,accept)} : turn));
   }
 
-  async function send(retry = false) {
+  async function send(retry = false,except=[]) {
     if (retrieval.current || (!retry && !canSend)) return;
+    if(!retry&&action==='ask'&&await c.memory.handle(input.trim(),source)){setInput('');return;}
     if(!config.consent&&!isPrivate(session)){ask(true);return;}
     if(session.endpoint&&session.endpoint!==profile.endpoint&&!session.imported&&session.allowed!==profile.endpoint&&turns.length){propose(profile);return;}
     if(!retry&&source&&outsideAssociation(session,tab?.path)&&
@@ -383,7 +393,11 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
       (context ? '\n\nKnowledge sources (JSON):\n'+JSON.stringify(context.evidence) : '') +
       (spec.source ? '\n\n<markdown>\n'+spec.source+'\n</markdown>' : '')};
     if (!retry && images.length) message.images = images.map(item => item.url);
-    const prepared=await chat.prepare(messages[0].content,message,history,!!context);
+    const boundary=realm(c),project=projectOf(c);
+    const paths=[...docs.map(d=>d.path),...(context?.refs||[]).map(r=>r.file),spec.source&&tab?.path].filter(Boolean);
+    const mixed=paths.some(file=>effectiveRoot(c.p,file)!==boundary);
+    if(mixed&&!confirm(t('已跨越隔离范围。本次不使用记忆，仍要发送所选资料吗？'))){setPending(null);return;}
+    const prepared=await chat.prepare(messages[0].content,message,history,!!context,spec,except,mixed);
     if(!prepared){setPending(null);return;}
     messages.splice(0,messages.length,...prepared.messages);
     setPending(spec);
@@ -416,7 +430,14 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
       const {startedAt,firstAt,finishedAt}=job.activity;
       const turn={id:job.id,spec,question:spec.question,answer,code,issues,usage,math:result.math,
         activity:job.activity,trace:context?.trace,refs:context?.refs,notice:context?.notice,files,model:profile.model,endpoint:profile.endpoint,
-        time:Date.now(),rounds:prepared.info.chosen.length,memory:prepared.info.included.map(m=>m.id),
+        time:Date.now(),rounds:prepared.info.chosen.length,project,boundary,
+        indexed:!!(c.p.memory&&config.remember&&!isPrivate(session)&&!session.imported&&session.writeMemory!==false&&
+          !mixed&&!spec.source&&!spec.names&&!context&&spec.action==='ask'&&!unsafe(spec.question)&&!skipOnce(spec.question)),
+        noRecall:!!(mixed||!c.p.memory||!config.remember||session.writeMemory===false||spec.source||spec.names||context||spec.action!=='ask'||skipOnce(spec.question)),
+        memoryAt:prepared.info.memoryAt,
+        memory:prepared.info.included.filter(m=>!m.history).map(m=>m.id),
+        recall:prepared.info.included.filter(m=>m.history).map(({source,turnId})=>({source,turnId})),
+        memoryInfo:prepared.info.retrieval,contextTokens:prepared.info.tokens,
         elapsed:finishedAt-startedAt,first:firstAt-startedAt,cost:costOf(profile,usage),
         inputPrice:profile.inputPrice,outputPrice:profile.outputPrice};
       if(retry) {
@@ -503,9 +524,16 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
         {turns.length>limit&&<button className="btn" onClick={()=>render(limit+40)}>{t('加载更多')}</button>}
         {turns.slice(-limit).map((turn,i) => <div className="ai-turn" data-turn={turn.id} key={turn.id}>
           {turn.model&&<small>{turn.model} · {turn.time&&new Date(turn.time).toLocaleString()}</small>}
-          <div className="ai-question">{turn.question}</div>
+          <div className="ai-question">{turn.question}
+            {!busy&&c.p.memory&&!isPrivate(session)&&!session.imported&&session.writeMemory!==false&&
+              <button type="button" data-memory="remember-question" className="mem-save-question" title={t('记住这段内容')}
+                onClick={()=>c.editMemory({source:session.id,turnId:turn.id,text:turn.question.slice(0,2000),
+                  project:turn.project||projectOf(c),boundary:turn.boundary||realm(c)})}><Brain size={14}/></button>}
+          </div>
           {turn.spec?.names && <small className="ai-file-names">{turn.spec.names}</small>}
-          <RetrievalTrace trace={turn.trace}/>
+          <MemoryTrace c={c} turn={turn} retry={!busy&&turn===latest&&turn.spec&&!turn.spec.names&&!turn.spec.source?ids=>send(true,ids):null}>
+            <RetrievalTrace trace={turn.trace}/>
+          </MemoryTrace>
           <AIActivity activity={turn.activity}/>
           {turn.code && <DiagramPreview source={turn.code} checked={setValid}/>}
           {turn.math && <div className="ai-math" dangerouslySetInnerHTML={{__html:turn.math}}/>}
@@ -560,6 +588,8 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
           <select data-ai="action" aria-label={t('指令')} value={action} disabled={busy} onChange={e => changeAction(e.target.value)}>
             {Object.entries(actions).map(([id,[key]]) => <option key={id} value={id} disabled={(!tab && ['review','format'].includes(id))||
               (scope==='knowledge' && ['review','format','diagram',...Object.keys(vision)].includes(id))}>{t(key)}</option>)}
+            {c.p.memory&&session.writeMemory!==false&&!session.imported&&!isPrivate(session)&&tab&&
+              <option value="learn-style">{t('学习写作风格')}</option>}
             {config.prompts.map((p,i) => <option key={i} value={i}>{p.name}</option>)}
           </select>
           {action === 'template' && <select data-ai="template" aria-label={t('文档模板')} value={template}
@@ -576,6 +606,7 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
           <pre>{source}</pre></details>}
         <Attachments items={attachments} busy={busy}/>
         {vision[action] && !images.length && <small>{t('请添加或粘贴图片')}</small>}
+        <MemoryCommands c={c} input={input} setInput={setInput} composer={composer}/>
         <textarea ref={composer} rows={3} data-ai="input" value={input} disabled={busy} onPaste={attachments.paste}
           onChange={e => {
             const value = e.target.value;

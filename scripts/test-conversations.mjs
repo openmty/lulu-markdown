@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {chatDefaults as p,options,makeSession,branch,persisted,planContext,modelKey,selectMemory,
-  candidate,rootFor,shouldRemove,stats,costOf,chatAssociation,outsideAssociation} from '../src/shared/conversations.js';
+import {chatDefaults as p,options,makeSession,branch,persisted,planContext,modelKey,
+  rootFor,shouldRemove,stats,costOf,chatAssociation,outsideAssociation} from '../src/shared/conversations.js';
+import {visible,canRead,detect,propose} from '../src/shared/memory.js';
 import {ConversationStore,legacySessions} from '../src/main/conversation-store.js';
 import {readChats,writeChats} from '../src/main/migration.js';
 
@@ -18,7 +19,7 @@ test('chat options distinguish zero from an invalid setting and leave room for o
   assert.equal(options({rounds:'0'}).rounds,0);
   for(const rounds of [-1,null,101,1.2,''])assert.equal(options({rounds}).rounds,6);
   assert.equal(options({window:4096,reserve:5000}).reserve,3584);
-  assert.equal(p.mode,'manual');assert.equal(p.follow,'hint');
+  assert.equal(p.mode,'auto');assert.equal(p.follow,'hint');
 });
 test('automatic links use real document paths and the closest workspace without changing stored chats',()=>{
   const workspaces=[{rootPath:'C:/docs'},{rootPath:'C:/docs/spec'}];
@@ -72,15 +73,16 @@ test('memory uses matching scopes, models, consent and expiry, with private isol
     {...memory,scope:'document',link:doc,id:'d',text:'文档'},
     {...memory,scope:'workspace',link:root,id:'w',text:'工作区',models:[modelKey(profile)]}];
   const items=[...scopes,...[{on:false},{locked:true},{until:1},{models:['different']},{link:'other'}].map((v,i)=>({...memory,...v,id:'skip'+i,text:'跳过'+i}))];
-  const select=(s=session,settings=p)=>selectMemory(items,s,settings,profile,'',doc,root).map(m=>m.id);
-  assert.deepEqual(select(),['m','d','w','g']);
+  const select=(s=session,settings=p)=>canRead(s,settings)?items.filter(item=>visible(item,
+    {session:s.id,model:modelKey(profile),project:root,doc,action:'ask'},settings)).map(m=>m.id):[];
+  assert.deepEqual(select(),['m','g','d','w']);
   assert.deepEqual(select({...session,imported:true}),[]);
   assert.deepEqual(select(makeSession('private')),[]);
   assert.deepEqual(select(session,{...p,memory:false}),[]);
   assert.equal(rootFor([{rootPath:'C:/'},{rootPath:root}],doc),root);
-  assert.equal(candidate('我喜欢简短的回答','manual'),undefined);
-  assert.ok(candidate('我偏好短句','auto').auto);
-  assert.equal(candidate('记住我的密码 123456','auto'),undefined);
+  assert.equal(propose([],detect('我喜欢简短的回答'),{},{...p,mode:'manual'}),undefined);
+  assert.ok(propose([],detect('我偏好短句'),{},p).auto);
+  assert.equal(detect('记住我的密码 123456'),undefined);
 });
 test('retention, archived records, usage and missing rates',()=>{
   const now=100*86400000,opts={...p,retention:7};
@@ -152,4 +154,58 @@ test('a full import only relinks matching revisions, preserving local edits and 
   assert.equal(updated.turns[0].refs[1].file,'lulu-index://offline');
   assert.equal(all.find(r=>r.id===pref.id).link,local.link);
   assert.equal(all.find(r=>r.locked).link,updated.link);
+});
+
+test('same-timestamp import conflicts stay separate, identical content and repeated backups are idempotent',async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'lulu-collision-'));
+  const db=new ConversationStore(dir,{encrypt:s=>Buffer.from(s),decrypt:b=>b.toString()});
+  t.after(async()=>{db.db?.close();await rm(dir,{recursive:true,force:true});});
+  const base={...memory,scope:'global',link:''};
+  await db.update({rows:[base,session]},config);
+  for(const text of ['写长句','分段写']){
+    const data=[{...base,text},{...session,title:text}];
+    assert.equal(await db.merge(data,p.quota),2);
+    assert.equal(await db.merge(data,p.quota),0);
+  }
+  assert.equal(await db.merge([{...base,id:'same'}],p.quota),0);
+  const {all}=await db.list(p);
+  assert.equal(all.length,6);
+  assert.equal(all.filter(m=>m.locked&&m.conflict===base.id).length,2);
+  assert.equal(all.find(r=>r.id===base.id).text,base.text);
+});
+
+test('retention keeps other sources of a shared memory and detaches pinned records',async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'lulu-retention-'));
+  const db=new ConversationStore(dir,{encrypt:s=>Buffer.from(s),decrypt:b=>b.toString()});
+  t.after(async()=>{db.db?.close();await rm(dir,{recursive:true,force:true});});
+  const base={...memory,scope:'global',link:'',auto:true,turnId:'q0'};
+  const rows=[{...session,updated:1},{...session,id:'recent'},base,{...base,id:'pinned',star:true},
+    {...base,id:'merged',sources:[{source:'recent',turnId:'q2'}]}];
+  await db.update({rows},config);
+  const policy={...p,retention:30,clean:true};
+  for(let i=0;i<2;i++){
+    const {all,sizes}=await db.list(policy);
+    assert.equal(all.length,3);
+    assert.equal(all.find(m=>m.id==='pinned').source,undefined);
+    assert.equal(all.find(m=>m.id==='merged').source,'recent');
+    assert.equal(all.find(m=>m.id==='merged').turnId,'q2');
+    assert.ok(sizes.merged);
+  }
+});
+
+test('large snapshots round-trip and importing a formerly forgotten alternate cannot restore its context',async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'lulu-alternate-'));
+  const db=new ConversationStore(dir,{encrypt:s=>Buffer.from(s),decrypt:b=>b.toString()});
+  t.after(async()=>{db.db?.close();await rm(dir,{recursive:true,force:true});});
+  const original={...session.turns[0],answer:'记忆'.repeat(40000)};
+  const old={...session.turns[1],noRecall:true};
+  await db.update({rows:[{...session,turns:[{...original,alternatives:[old]}]}]},config);
+  assert.equal((await db.list(p)).all[0].turns[0].answer,original.answer);
+  const alt={...old,noRecall:false,indexed:true,vec:{key:'test',data:'AAAA'}};
+  await db.merge([{...session,id:'copy',summary:{text:'before'},turns:[{...original,alternatives:[alt]}]}],p.quota);
+  const copy=(await db.list(p)).all.find(s=>s.id==='copy');
+  assert.ok(copy.imported&&!copy.summary);
+  for(const turn of [copy.turns[0],...copy.turns[0].alternatives]){
+    assert.ok(turn.noRecall&&turn.omitContext&&!turn.vec&&!turn.indexed);
+  }
 });

@@ -41,7 +41,7 @@ contextBridge.exposeInMainWorld('lulu', {
   fsReadFile: (filePath) => ipcRenderer.invoke('lulu:fs-read-file', filePath),
   chooseImage: (sourcePath) => ipcRenderer.invoke('lulu:choose-image', sourcePath),
   fsWriteFile: (filePath, content, expected) => ipcRenderer.invoke('lulu:fs-write-file', filePath, content, expected),
-  fsSaveAs: (content, openPaths) => ipcRenderer.invoke('lulu:fs-save-as', content, openPaths),
+  fsSaveAs: (content, openPaths, source) => ipcRenderer.invoke('lulu:fs-save-as', content, openPaths, source),
   fsRename: (oldPath, name) => ipcRenderer.invoke('lulu:fs-rename', oldPath, name),
   fsCopy: (source, target) => ipcRenderer.invoke('lulu:fs-copy', source, target),
   fsMove: (source, target) => ipcRenderer.invoke('lulu:fs-move', source, target),

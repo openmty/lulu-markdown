@@ -244,6 +244,23 @@ async function capture() {
   } finally { provider.close(); }
   await theme('rose');
   await click('[data-action=settings]');
+  await click('[data-page=memory]');
+  for(const text of en?['Use short sentences and active voice.','Project Atlas uses PostgreSQL for transactional data.','Write API examples in Markdown tables.','I prefer a brief summary before the details.']:
+    ['撰写技术方案时，先写结论，再说明理由。','星图项目使用 PostgreSQL 存储交易数据。','接口参数用 Markdown 表格展示，注明类型和示例。','我喜欢用简体中文回答，专业术语保留英文。']){
+    await until('!!q("[data-chat=add-memory]")');
+    await click('[data-chat=add-memory]');
+    await until('!!q("[data-chat=memory-text]")');
+    await fill('[data-chat=memory-text]',text);
+    if(text.startsWith('I prefer')||text.startsWith('我喜欢'))await click('[data-chat=memory-star]');
+    await click('[data-chat=save-memory]');
+    await until('!q(".memory-edit")');
+  }
+  await click('[data-memory=manage]');
+  await until('all(".mem-entry").length===4');
+  await shot('memory');
+  await click('.editor-tab.active .tab-close');
+  await until('!q(".mem-center")');
+  await click('[data-action=settings]');
   await until('all(".theme-choice").length===9');
   await shot('themes','.settings-dialog');
   await click('[data-page=models]');
@@ -337,7 +354,7 @@ async function capture() {
   await fs.mkdir(folder,{recursive:true});
   for (const [name,data] of shots) {
     if(process.argv.includes('--retrieval-only')&&!['knowledge','retrieval','models','retrieval-settings'].includes(name))continue;
-    if(process.argv.includes('--settings-only')&&!['themes','guide','history-scope','history-storage','backup'].includes(name))continue;
+    if(process.argv.includes('--settings-only')&&!['themes','models','retrieval-settings','guide','history-scope','history-storage','backup'].includes(name))continue;
     await fs.writeFile(path.join(folder,name+'.png'),data);
   }
 }

@@ -1,19 +1,13 @@
 import { t } from '../shared/i18n.js';
-import electronModule from 'electron';
+import electron from 'electron';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {replaceFile} from './document-io.js';
 
-const electron = electronModule?.default || electronModule || null;
-const { app, dialog, ipcMain } = electron || { app: null, dialog: null, ipcMain: null };
+const {app,dialog} = electron;
 
-export async function registerWorkspaceHandlers({ getWindow }) {
-  if (!ipcMain) {
-    // No Electron available: skip registration entirely.
-    return;
-  }
-
+export async function registerWorkspaceHandlers({ getWindow, ipc }) {
   const statePath = path.join(app.getPath('userData'), 'workspaces.json');
   async function loadState() {
     const raw = await fsp.readFile(statePath, 'utf8').catch(error => {
@@ -58,7 +52,7 @@ export async function registerWorkspaceHandlers({ getWindow }) {
     return writing;
   }
 
-  ipcMain.handle('lulu:workspace-add', async () => {
+  ipc.handle('lulu:workspace-add', async () => {
     const result = await dialog.showOpenDialog(getWindow() || undefined, {
       title: t('选择工作区目录'),
       buttonLabel: t('使用此目录'),
@@ -70,12 +64,12 @@ export async function registerWorkspaceHandlers({ getWindow }) {
     return mountWorkspace(result.filePaths[0]);
   });
 
-  ipcMain.handle('lulu:workspace-list', () => readEntries());
+  ipc.handle('lulu:workspace-list', () => readEntries());
 
   // Classify the actual disk entries, including folders named e.g. "docs.md".
   // Mount parents first when a drop contains both a parent and a descendant.
-  ipcMain.handle('lulu:workspace-drop', async ({sender}, paths) => {
-    if (sender !== getWindow()?.webContents) throw Error(t('无法读取目录'));
+  ipc.handle('lulu:workspace-drop', async (_event, paths) => {
+    if (!Array.isArray(paths)) throw Error(t('无法读取目录'));
     const files = [], folders = [], targets = [], errors = [];
     for (const file of new Set(paths)) {
       if (typeof file !== 'string' || !path.isAbsolute(file)) continue;
@@ -95,7 +89,7 @@ export async function registerWorkspaceHandlers({ getWindow }) {
     return {files,targets,errors};
   });
 
-  ipcMain.handle('lulu:workspace-rename', (_event, rootPath, value) => updateEntries(entries => {
+  ipc.handle('lulu:workspace-rename', (_event, rootPath, value) => updateEntries(entries => {
     const name = typeof value === 'string' ? value.trim() : '';
     if (!name) return { ok:false, error:t('请输入工作区名称') };
     const entry = entries.find(ws => ws.rootPath === rootPath);
@@ -105,7 +99,7 @@ export async function registerWorkspaceHandlers({ getWindow }) {
     return { ok:true, name };
   }));
 
-  ipcMain.handle('lulu:workspace-remove', (_event, rootPath) => updateEntries(entries => {
+  ipc.handle('lulu:workspace-remove', (_event, rootPath) => updateEntries(entries => {
     const index = entries.findIndex(ws => ws.rootPath === rootPath);
     if (index !== -1) entries.splice(index, 1);
     return { ok:true };

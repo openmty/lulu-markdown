@@ -30,7 +30,7 @@ const password='migration-test-密码';
 const apiKey='portable-secret-test-only';
 const network={mode:'intranet',origins:['http://ai.example.test']};
 const policy={scope:'all',roots:[],draft:17,cleanup:false,merge:15,quota:10240};
-const settings={enabled:true,active:'a',remember:true,options:{rounds:10,mode:'suggest',start:'none',quota:1100,attachments:'snapshot',compression:'ai'},profiles:[
+const settings={enabled:true,active:'a',remember:true,options:{rounds:10,mode:'suggest',recallDays:90,display:'quiet',memorySearch:'hybrid',memoryBudget:1024,organizer:'a',start:'none',quota:1100,attachments:'snapshot',compression:'ai'},profiles:[
   {id:'a',kind:'compatible',endpoint:'http://ai.example.test/v1',model:'local-model',key:apiKey,firstSeconds:88,
     context:{rounds:19},autoComplete:true,inputPrice:1.25,outputPrice:3.5},
   {id:'b',kind:'ollama',endpoint:'http://localhost:11434',model:'second'}],prompts:[{name:'翻译',text:'保留格式'}]};
@@ -102,7 +102,7 @@ async function test() {
       assert.ok(rows.every(r=>r.imported&&r.id.startsWith('legacy-')));
       assert.deepEqual(rows.map(s=>s.turns[0].answer).sort(),['另一条回答','私密回答'].sort());
       assert.equal(outcome.ai.options.rounds,6);
-      assert.equal(outcome.ai.options.mode,'manual');
+      assert.equal(outcome.ai.options.mode,'auto');
       if(kind==='all')assert.ok(outcome.files.mounted[0].rootPath);
     }
     console.log('0.4.1 legacy chat and full migration passed');return;
@@ -137,16 +137,16 @@ async function test() {
     await until('!!q(".tour-skip")');await click('.tour-skip');
     if(phase==='export') {
       assert.ok((await run('lulu.network('+JSON.stringify(network)+')')).ok);
-      const res=await run('lulu.ai("save",'+JSON.stringify(settings)+')');
+      const res=await run('lulu.ai("save",'+JSON.stringify({...settings,options:{...settings.options,grants:{'chat|demo':'allow'}}})+')');
       assert.ok(res.ok,res.error);
       const updated=Date.now();
       const rows=settings.profiles.map(({id,kind,endpoint,model},i)=>({
         id:i?'sessionB':'sessionA',profileId:id,model,kind,endpoint,updated,created:updated,
         title:'测试',type:'document',link:file,summary:{text:'保留摘要',count:1,last:'m0'},
         turns:Array.from({length:i?1:12},(_,j)=>({id:'m'+j,question:'迁移问题',answer:i?'另一条回答':'私密回答',
-          files:[{name:'正文',path:file,content:'附件快照'}],alternatives:[{id:'other',question:'问题',answer:'候选'}]}))
+          vec:{key:'mock',data:'gIAA'},files:[{name:'正文',path:file,content:'附件快照'}],alternatives:[{id:'other',question:'问题',answer:'候选'}]}))
       }));
-      rows.push({id:'memory',updated,scope:'document',link:file,text:'项目格式规范',on:true,source:'sessionA'},
+      rows.push({id:'memory',updated,scope:'document',link:file,text:'项目格式规范',on:true,source:'sessionA',style:'工程写作',revisions:[{text:'原始规范',updated}],vec:{key:'mock',data:'gIAA'}},
         {...rows[0],id:'temp',type:'private'});
       const chat=await run('lulu.ai("updateLibrary",'+JSON.stringify({rows})+')');
       assert.ok(chat.ok,chat.error);
@@ -209,7 +209,13 @@ async function test() {
       await click('[data-backup='+kind+'-'+(phase==='export'?'export':'import')+']');
       // Index and model availability is checked asynchronously before export.
       await until('!!q(".backup-form [data-backup=submit]:enabled")');
-      assert.equal(await run('!!q(".backup-form input[type=checkbox]")'),false,'No model or vector assets in this profile');
+      const vectors=phase==='export'&&['chats','all'].includes(kind);
+      assert.equal(await run('!!q(".backup-form input[type=checkbox]")'),vectors);
+      if(vectors){
+        assert.ok(await run('q(".backup-form input[name=memoryVectors]").checked'));
+        assert.ok(await run('!q(".backup-form input[name=chatVectors]").checked'));
+        if(kind==='all')await click('.backup-form input[name=chatVectors]');
+      }
       await run('for (const el of document.querySelectorAll(".backup-form input[type=password]"))el.value='+JSON.stringify(password)+';true');
       await click('[data-backup=submit]');
       await until('!!q(".backup-list [role=status],.backup-form [role=alert]")');
@@ -262,6 +268,11 @@ async function test() {
   const memory=rows.find(s=>s.id==='memory');
   assert.equal(memory.link,location);
   assert.equal(memory.text,'项目格式规范');
+  assert.equal(memory.style,'工程写作');
+  assert.equal(memory.revisions[0].text,'原始规范');
+  assert.equal(memory.vec.data,'gIAA');
+  assert.equal(!!chat.turns[0].vec,phase==='export'||all);
+  if(phase!=='export')assert.deepEqual(ai.options.grants,{});
   if(phase!=='export')assert.ok(memory.locked&&chat.imported);
   assert.ok(!JSON.stringify(saved).includes('私密回答'));
   const libraries=(await run('lulu.knowledge("list")')).value;

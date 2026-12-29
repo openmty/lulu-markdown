@@ -1,5 +1,6 @@
 import { t, setLocale, locales } from '../shared/i18n.js';
 import path from 'node:path';
+import {RendererIpc} from './renderer-ipc.js';
 import { fileURLToPath } from 'node:url';
 import { registerExportHandlers } from './export.js';
 import { registerFileTreeHandlers } from './file-tree.js';
@@ -33,6 +34,8 @@ const APP_NAME = 'Lulu MD';
 
 let mainWindow = null;
 let dirtyTabCount = 0;
+const getWindow = () => mainWindow;
+const ipc = new RendererIpc(electron.ipcMain,getWindow,RENDERER_INDEX);
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -67,6 +70,8 @@ function createWindow() {
     mainWindow = null;
   });
 
+  // The editor owns a single local document. Never navigate its privileged frame away.
+  mainWindow.webContents.on('will-navigate', event => event.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url) && allowed(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -86,7 +91,7 @@ function registerMenuDismissIpc() {
     const win = mainWindow;
     if (win && !win.isDestroyed()) win.webContents.send('lulu:menu-dismiss');
   };
-  electron.ipcMain.handle('lulu:menu-dismiss', sendDismiss);
+  ipc.handle('lulu:menu-dismiss', sendDismiss);
   app.on('browser-window-blur', (event, win) => {
     if (win === mainWindow) sendDismiss();
   });
@@ -101,16 +106,14 @@ function reloadWindow(action) {
 }
 
 function registerCloseGuardIpc() {
-  const { ipcMain } = electron;
-  ipcMain.handle('lulu:is-close-allowed', ({sender},action) => {
-    if (sender !== mainWindow?.webContents) return false;
+  ipc.handle('lulu:is-close-allowed', (_event,action) => {
     dirtyTabCount = 0;
     if (action === 'reload' || action === 'forceReload') reloadWindow(action);
     else mainWindow.close();
     return true;
   });
-  ipcMain.on('lulu:set-dirty-tabs', ({sender}, count) => {
-    if (sender === mainWindow?.webContents && Number.isInteger(count)) dirtyTabCount = count;
+  ipc.on('lulu:set-dirty-tabs', (_event, count) => {
+    if (Number.isSafeInteger(count) && count >= 0) dirtyTabCount = count;
   });
 }
 
@@ -148,29 +151,29 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  registerOpenFiles(() => mainWindow);
+  const context={getWindow,ipc};
+  registerOpenFiles(context);
 
   void app.whenReady().then(async () => {
     app.setAppUserModelId('com.lulu.md');
     app.setName(APP_NAME);
-    const context={getWindow:()=>mainWindow,renderer:RENDERER_INDEX};
     const network=await registerNetwork(context,()=>knowledge.networkChanged());
     if (process.platform === 'darwin' && !isPackaged) {
       app.dock.setIcon(path.join(ICON_DIR, 'icon@2x.png'));
     }
-    const getWorkspaces = await registerWorkspaceHandlers({ getWindow: () => mainWindow });
+    const getWorkspaces = await registerWorkspaceHandlers(context);
     const knowledge=registerKnowledge({...context,getWorkspaces});
     const history=registerHistory(context);
-    registerFileTreeHandlers({ getWindow: () => mainWindow });
-    registerSearchHandlers({ getWindow: () => mainWindow, getWorkspaces });
-    registerExportHandlers({ getWindow: () => mainWindow });
-    const ai=registerAI(context);
+    registerFileTreeHandlers(context);
+    registerSearchHandlers({...context,getWorkspaces});
+    registerExportHandlers(context);
+    const ai=registerAI({...context,modelHost:knowledge.host});
     registerBackup({...context,ai,network,history,knowledge,getWorkspaces});
     registerCloseGuardIpc();
     registerMenuDismissIpc();
     let language = 'zh-CN';
-    electron.ipcMain.on('lulu:appearance', ({sender}, locale, dark) => {
-      if (sender !== mainWindow?.webContents || typeof locale !== 'string' || !Object.hasOwn(locales, locale)) return;
+    ipc.on('lulu:appearance', (_event, locale, dark) => {
+      if (typeof locale !== 'string' || !Object.hasOwn(locales, locale)) return;
       nativeTheme.themeSource = dark === true ? 'dark' : 'light';
       if (language === locale) return;
       language = locale;

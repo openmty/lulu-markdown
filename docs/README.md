@@ -12,5 +12,6 @@
 | 0.4.1 | [文件历史与迁移](history-0.4.1.md) | `8ecc66a` | history、backup、test-history-core.mjs |
 | 0.4.2 | [AI 会话与记忆](conversations-0.4.2.md) | `dev-ai-0-4-2` | ai、test-conversations.mjs、backup |
 | 0.4.3 | [本地模型与混合检索](retrieval-0.4.3.md) | `c9eefd5` | test-models.mjs、test-retrieval.mjs、knowledge、backup |
+| 0.4.4 | [全局记忆与个性化助手](memory-0.4.4.md) · [58 项复核与实测](memory-0.4.4-audit.md) · [里程碑稳定性审计](stability-0.4.4.md) | `ff33d4e` | memory、ai、backup |
 
 在应用根目录运行 `npm test` 验证当前版本，历史版本差异需对照对应提交。测试使用隔离数据和回环模型服务，不涉及真实云模型计费。Windows 本地回归不代表其他架构已实机验证。每次升版先建立对应设计页，在本表登记，更新手册、示例、截图和测试，再按[版本清单](../addVersion.md)核对。

@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, ChevronLeft } from 'lucide-react';
-import {MemorySettings} from './conversation-settings.js';
+import {MemorySettings} from './memory-center.js';
 import {Brain,Cpu,Database} from 'lucide-react';
 import {ModelSettings} from './model-settings.js';
 import { AISettings } from './ai-settings.js';
@@ -29,7 +29,7 @@ const tips = {
   mode: '在正文中直接编辑，或点击右侧按钮切换到 Markdown 源码。切换时会同步选区。',
   export: '保存源文件，或导出 PDF 和 DOCX。点击 DOCX 旁的箭头选择公式格式。',
   settings: '点击齿轮切换语言和皮肤，或在「备份」中一键迁移全部数据。按 F1 可随时打开使用手册。',
-  ai:'启用 AI 后点加号新建对话，默认关联当前文档。用下方的发送范围选择正文或知识库，点时钟找回历史对话。',
+  ai:'启用 AI 后点加号新建对话，默认关联当前文档。选择正文或知识库，点时钟找回历史。输入 /memory 管理跨对话记忆。',
 };
 
 const steps = [
@@ -117,7 +117,10 @@ function Manual() {
       '文件菜单中的「为此文件新建对话」从空白开始。「查看此文件的对话」可找回之前的问答。需要发送正文时，先打开该文件，再选择「附带当前文档」。',
       '在「设置 → AI 助手 → 对话」可为新对话选择自动关联当前文档、所在工作区或不自动关联。关联不会自动发送正文。输入框默认不附带正文，可改选选区、全文或知识库。',
       '从时钟进入对话管理中心，按关键词定位消息，或批量归档、导出和恢复。分支只复制所选轮及之前的问答。',
-      '在设置中管理 AI 记忆。默认仅手动保存，可限制文档、工作区、会话和模型。导入的记忆需编辑确认后启用。',
+      '在「设置 → AI 记忆」选择手动、建议或自动。新安装默认自动。发送记忆给模型前需授权。旧聊天可单独建立索引或用 AI 整理。',
+      '说「记住我喜欢简洁的回答」保存偏好，输入 /memory 查看记忆。展开回答上方的引用可追溯来源、忽略后重试。忘记条目时可保留原对话。',
+      '在记忆中心测试检索，或选择范文分析写作风格，审核后保存。临时对话不参与。换机后请重新确认模型授权。',
+      '可在会话菜单的「记忆设置」中指定写作风格。整理旧对话时，可以分别选择建立索引和使用 AI 提取记忆。',
       '上下文超出预算可压缩为摘要。AI 压缩和智能标题可能计费。切换服务前请核对地址与问答范围。'],
     ['本地模型','导入可信 ZIP 或目录后选择模型。也可把含 manifest.json 的目录放在模型目录下再扫描。','混合检索兼顾专有名词和相似表达。未启用向量模型时仍可用关键词。','选择专用重排模型后，可在「设置 → 知识库」开启默认重排，也可在搜索或提问时临时开启。','填写完整接口地址并测试。只有选择服务后才会发送查询或索引片段，迁移后需重新授权。','自动模式根据内存和线程数选取负载。编辑卡顿时选轻量。'],
     ['知识库','添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。',
@@ -188,7 +191,7 @@ export function SettingsDialog({page, setPage, close, ...props}) {
           {page === 'models' && <ModelSettings configure={setPage}/>}
           {page === 'retrieval' && <ModelSettings library configure={setPage}/>}
           {page === 'network' && <NetworkSettings/>}
-          {page === 'backup' && <BackupSettings prefs={props.prefs} data={props.historyData} restored={props.restored} backupInput={props.backupInput}
+          {page === 'backup' && <BackupSettings c={props.c} prefs={props.prefs} data={props.historyData} restored={props.restored} backupInput={props.backupInput}
             busy={busy} setBusy={setBusy} openHistory={id=>{close();props.openHistory(id);}}/>}
           {page === 'history' && <HistorySettings open={id=>{close();props.openHistory(id);}}/>}
           {page==='memory'&&props.ai&&<MemorySettings c={props.c}/>}

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import electron from 'electron';
+import {RendererIpc} from '../src/main/renderer-ipc.js';
 
 const {app, BrowserWindow, dialog} = electron;
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -30,11 +31,12 @@ async function test() {
   for (const name of extraTabs) await fs.writeFile(path.join(workspace,name),'# '+name);
   const win = new BrowserWindow({show:false,width:1100,height:760,
     webPreferences:{preload:path.join(root,'src/preload/preload.cjs'),backgroundThrottling:false}});
-  const getWindow = () => win;
-  (await load('ai.js')).registerAI({getWindow, renderer:path.join(renderer,'index.html')});
-  (await load('history.js')).registerHistory({getWindow, renderer:path.join(renderer,'index.html')});
-  await (await load('workspaces.js')).registerWorkspaceHandlers({getWindow});
-  await (await load('file-tree.js')).registerFileTreeHandlers({getWindow});
+  const getWindow = () => win.isDestroyed()?null:win;
+  const context = {getWindow,ipc:new RendererIpc(electron.ipcMain,getWindow,path.join(renderer,'index.html'))};
+  (await load('ai.js')).registerAI(context);
+  (await load('history.js')).registerHistory(context);
+  await (await load('workspaces.js')).registerWorkspaceHandlers(context);
+  await (await load('file-tree.js')).registerFileTreeHandlers(context);
   dialog.showOpenDialog = async () => ({canceled:false,filePaths:[workspace]});
   win.webContents.on('console-message', info => {if (info.level === 'error') console.error(info.message);});
   const run = js => win.webContents.executeJavaScript(js);
@@ -70,6 +72,17 @@ async function test() {
   }
 
   await start();
+  const savePath=path.join(dir,'冲突.md');
+  dialog.showSaveDialog=async()=>({canceled:false,filePath:savePath});
+  await fs.writeFile(savePath,'external edit');
+  const saveAs=async(open,source)=>run('lulu.fsSaveAs("editor",'+JSON.stringify(open)+','+JSON.stringify(source)+')');
+  const conflict=await saveAs([],{path:savePath,revision:'stale'});
+  assert.ok(conflict.conflict&&conflict.sameDocument);
+  assert.equal((await saveAs([savePath],{})).ok,false);
+  assert.equal(await fs.readFile(savePath,'utf8'),'external edit');
+  const saved=await saveAs([],{path:savePath,revision:conflict.revision});
+  assert.ok(saved.sameDocument&&saved.ok);
+  assert.equal(await fs.readFile(savePath,'utf8'),'editor');
   await run('q("[data-action=workspace]").click()');
   await until('!!node("学习资料")');
   assert.equal(await run('node("学习资料").querySelector(".chevron").textContent'),'▸');
@@ -83,7 +96,7 @@ async function test() {
   await run('node("学习资料").click()');
   await until('!!node("导读.md")');
   await menu();
-  assert.deepEqual(await run('all(".workspace-tree .node-menu-item").map(el=>el.textContent.trim())'),['新建文件','新建目录','重命名','打开所在位置','添加到知识库','为此工作区新建对话','查看此工作区的对话','AI 记忆','删除工作区']);
+  assert.deepEqual(await run('all(".workspace-tree .node-menu-item").map(el=>el.textContent.trim())'),['新建文件','新建目录','重命名','打开所在位置','添加到知识库','为此工作区新建对话','查看此工作区的对话','删除工作区']);
   await submit('新建文件','已有.md',true);
   assert.equal(await fs.readFile(path.join(workspace,'已有.md'),'utf8'),'不能覆盖');
   await menu();

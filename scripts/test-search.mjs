@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import electron from 'electron';
+import {RendererIpc} from '../src/main/renderer-ipc.js';
 import { registerWorkspaceHandlers } from '../src/main/workspaces.js';
 import { registerFileTreeHandlers } from '../src/main/file-tree.js';
 import { registerSearchHandlers } from '../src/main/search.js';
@@ -35,12 +36,13 @@ async function test() {
   const win = new BrowserWindow({show:false,width:1000,height:640,webPreferences:{
     preload:path.join(root,'src/preload/preload.cjs'),backgroundThrottling:false,
   }});
-  const getWindow = () => win;
-  registerAI({getWindow, renderer:path.join(root,'build-output/renderer/index.html')});
-  registerHistory({getWindow, renderer:path.join(root,'build-output/renderer/index.html')});
-  const getWorkspaces = await registerWorkspaceHandlers({getWindow});
-  await registerFileTreeHandlers({getWindow});
-  registerSearchHandlers({getWindow,getWorkspaces});
+  const getWindow = () => win.isDestroyed()?null:win;
+  const context = {getWindow,ipc:new RendererIpc(electron.ipcMain,getWindow,path.join(root,'build-output/renderer/index.html'))};
+  registerAI(context);
+  registerHistory(context);
+  const getWorkspaces = await registerWorkspaceHandlers(context);
+  await registerFileTreeHandlers(context);
+  registerSearchHandlers({...context,getWorkspaces});
   const run = js => win.webContents.executeJavaScript(js).catch(err => {
     console.error('Renderer test expression:',js);
     throw err;

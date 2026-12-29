@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {ArrowLeft,DatabaseBackup,Download,FileCog,LockKeyhole,Upload,CheckCircle2,LoaderCircle,FolderOpen,MessagesSquare,LibraryBig,PackageOpen} from 'lucide-react';
 import {t} from '../shared/i18n.js';
 import {Caption} from './setting-help.js';
+import {usage} from './use-memory.js';
 import {sizes} from './history-storage.js';
 import {savePreferences} from './preferences.js';
 
@@ -17,12 +18,12 @@ const groups={
   files:{name:'原文件与工作区',icon:FolderOpen,tip:filesTip,help:migrationTip},
   settings:{name:'全局配置',icon:FileCog,tip:configurationTip,help:'将替换本机设置和 AI 配置，保留已有的文件排除规则。聊天记录不随配置迁移。'},
   history:{name:'全部历史版本',icon:DatabaseBackup,tip:historyTip,help:'合并历史并跳过重复版本，不会覆盖原文件。'},
-  chats:{name:'聊天记录',icon:MessagesSquare,tip:chatsTip,help:'合并会话和记忆，保留本机记录。导入内容需授权才能用于模型，不含密钥。'},
+  chats:{name:'AI 对话与记忆',icon:MessagesSquare,tip:chatsTip,help:'合并会话和记忆，保留本机记录。导入内容需授权才能用于模型，不含密钥。'},
   knowledge:{name:'知识库索引',icon:LibraryBig,tip:indexTip,help:indexTip},
 };
 const actions={export:['导出备份',Download],import:['导入备份',Upload]};
 
-export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,backupInput}) {
+export function BackupSettings({c,prefs,data,restored,busy,setBusy,openHistory,backupInput}) {
   const [task,setTask]=useState(null),[result,setResult]=useState(null),[error,fail]=useState('');
   const [assets,setAssets]=useState(null);
   const withAssets=task?.action==='export'&&['all','knowledge'].includes(task.kind);
@@ -37,6 +38,7 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
       }).catch(()=>{if(current)setAssets({vectors:true});});
     return ()=>{current=false;};
   },[task,withAssets]);
+  const memory=React.useMemo(()=>task?.action==='export'&&['all','chats'].includes(task.kind)?usage(c.rows):null,[task,c.rows]);
   const count=data.docs.reduce((sum,d)=>sum+d.count,0);
   function select(next) {setAssets(null);setTask(next);setResult(null);fail('');}
   async function submit(event) {
@@ -49,6 +51,7 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
     try {
       const extra=backupInput(task.kind,task.action);
       const r=await window.lulu.backup(task.kind,task.action,{password,prefs,...extra,
+        memoryVectors:!!form.elements.memoryVectors?.checked,chatVectors:!!form.elements.chatVectors?.checked,
         includeModels:!!form.elements.includeModels?.checked,includeVectors:!!form.elements.includeVectors?.checked});
       if(r.canceled)return;
       if(!r.ok)throw Error(r.error);
@@ -70,6 +73,13 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
       {exporting&&['all','files'].includes(kind)&&<p>{t('备份包括隐藏文件，可能含有敏感信息。请先保存所有修改。')}</p>}
       {exporting&&kind==='all'&&<p>{t(chatsTip)}</p>}
       {['all','settings'].includes(kind)&&<p>{t('检索偏好随配置迁移。外部检索服务需重新授权，服务密钥不导出。')}</p>}
+      {memory&&<>
+        <small>{t('对话历史')} · {c.sessions.filter(s=>s.type!=='private'&&s.turns.length).length}　{t('写作风格库')} · {c.memories.filter(m=>m.style).length}</small>
+        <small>{t('记忆来源、更新记录及排除规则随记忆迁移。')}</small>
+        <small>{t('AI 记忆')} · {c.memories.length}　{t('已索引历史对话')} · {memory.indexed}</small>
+        {memory.memory>0&&<label className="kb-choice"><input type="checkbox" name="memoryVectors" disabled={busy} defaultChecked/><Caption name="记忆向量"/> · {sizes(memory.memory)}</label>}
+        {memory.chats>0&&<label className="kb-choice"><input type="checkbox" name="chatVectors" disabled={busy}/><Caption name="历史对话向量"/> · {sizes(memory.chats)}</label>}
+      </>}
       {withAssets&&!assets&&<small role="status">{t('加载')}</small>}
       {withAssets&&assets?.vectors&&<label className="kb-choice"><input type="checkbox" name="includeVectors" disabled={busy} defaultChecked/><Caption name="包含向量索引"/></label>}
       {withAssets&&kind==='all'&&assets&&assets.bytes!==0&&<label className="kb-choice"><input type="checkbox" name="includeModels" disabled={busy}/><Caption name="包含已安装的官方模型"/>{!!assets.bytes&&<small>{sizes(assets.bytes)}</small>}</label>}
@@ -91,10 +101,11 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
     </form>;
   }
   return <div className="backup-list">
-    {result&&<div role="status"><CheckCircle2 size={16}/><span>{[
+    {result?.modelWarning&&<p role="alert">{t('数据已导入，但检索配置或索引未完全恢复。请检查本地模型和知识库。')}</p>}
+    {result&&<div role="status">{!result.modelWarning&&<CheckCircle2 size={16}/>}<span>{[
       result.file&&t('已导出')+' · '+result.file,
       result.summary?.skipped?t('已跳过 {n} 项',{n:result.summary.skipped}):'',
-      result.prefs&&t('配置已恢复并生效'),
+      result.prefs&&!result.modelWarning&&t('配置已恢复并生效'),
       result.files&&t('已恢复 {n} 个文件',{n:result.files.count})+' · '+result.files.root,
       ...[result.result||result.history].filter(Boolean).map(h=>t('新增 {added} 个版本，跳过 {skipped} 个重复版本。',{added:h.added,skipped:h.count-h.added})),
       result.turns!=null&&t('聊天记录 · {turns} 轮问答 · {memories} 条记忆',result),

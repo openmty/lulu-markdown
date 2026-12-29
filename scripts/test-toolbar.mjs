@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import electron from 'electron';
+import {RendererIpc} from '../src/main/renderer-ipc.js';
 import {registerAI} from '../src/main/ai.js';
 import {registerHistory} from '../src/main/history.js';
 
@@ -25,9 +26,11 @@ app.whenReady().then(async () => {
     show: false, height: 740, width: 1100,
     webPreferences: { preload: path.join(root, 'src/preload/preload.cjs'), backgroundThrottling: false },
   });
+  const getWindow = () => win.isDestroyed()?null:win;
+  const context = {getWindow,ipc:new RendererIpc(electron.ipcMain,getWindow,path.join(renderer,'index.html'))};
   ipcMain.handle('lulu:workspace-list', () => [{ rootPath: dir, name: '测试' }]);
-  registerAI({getWindow:() => win, renderer:path.join(renderer,'index.html')});
-  registerHistory({getWindow:() => win.isDestroyed()?null:win, renderer:path.join(renderer,'index.html')});
+  registerAI(context);
+  registerHistory(context);
   ipcMain.handle('lulu:fs-list-dir', () => ({ok:true, files: ['test.md','empty.md','blocks.md'], directories: []}));
   const blocks = ['# 开发笔记', '', '```javascript', 'const message = "Hello";', 'console.log(message);', '```',
     '', '| 语言 | 版本 |', '| :--- | ---: |', '| Rust | 1 |', '| Java | 21 |'].join('\n');

@@ -1,74 +1,55 @@
+import {WorkerChannel} from './worker-channel.js';
 import electron from 'electron';
 import {createModelHost} from './model-host.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import {Worker} from 'node:worker_threads';
-import {pathToFileURL} from 'node:url';
 import {t} from '../shared/i18n.js';
 
-const {app,dialog,ipcMain}=electron;
+const {app,dialog}=electron;
 const failed='知识库操作失败，请检查文件和索引';
 function inside(root,file) {
   const rel=path.relative(root,file);
   return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);
 }
 
-export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
+export function registerKnowledge({getWindow,getWorkspaces,ipc}) {
   const file=path.join(app.getPath('userData'),'knowledge.sqlite');
-  const approved=new Set(), pending=new Map(), progress=new Map();
-  const trusted=event=>event.sender===getWindow()?.webContents &&
-    event.senderFrame===event.sender.mainFrame && event.senderFrame.url===pathToFileURL(renderer).href;
-  let worker,seq=0;
+  const approved=new Set(), progress=new Map();
   const reconfigure=async()=>{
     await call('configure',host.config());
     getWindow()?.webContents.send('lulu:knowledge-state',{id:'',progress:null});
   };
   const host=createModelHost(getWindow,reconfigure);
-  ipcMain.handle('lulu:models',async(event,action,input)=>{
-    if(!trusted(event))return {ok:false};
+  ipc.handle('lulu:models',async(_event,action,input)=>{
     try{return {ok:true,value:await host.handle(action,input)};}
     catch{return {ok:false,error:t(action==='download'?'下载未完成，请检查网络策略和发布地址':'模型操作失败，请检查文件、架构或服务配置')};}
   });
-  function open() {
-    if (worker) return worker;
-    const thread=new Worker(new URL('./knowledge-worker.js',import.meta.url),{workerData:{file}});
-    worker=thread;
-    const disconnected=()=>{
-      if (thread!==worker) return;
-      for (const resolve of pending.values()) resolve({error:failed});
-      pending.clear();
-      progress.clear();
-      worker=null;
-    };
-    thread.on('error',error=>{console.error('Knowledge worker:',error.code||error.name);disconnected();});
-    thread.on('exit',disconnected);
-    thread.on('message',message=>{
-      if(message.inference){
-        const send=output=>thread===worker&&thread.postMessage({reply:message.inference,output});
-        host.run(message.data).then(send,()=>send(null));return;
-      }
-      if (message.event) {
-        const {id,progress:state}=message.event;
-        if (state) progress.set(id,state); else progress.delete(id);
+  const channel=new WorkerChannel(
+    ()=>new Worker(new URL('./knowledge-worker.js',import.meta.url),{workerData:{file}}),{
+      failure:failed,
+      onDisconnect(){
+        initial=undefined;
         const target=getWindow()?.webContents;
-        if (target&&!target.isDestroyed()&&target.getURL()===pathToFileURL(renderer).href)
-          target.send('lulu:knowledge-state',message.event);
-      } else {
-        pending.get(message.seq)?.(message);
-        pending.delete(message.seq);
-      }
+        if(target&&!target.isDestroyed()&&target.getURL()===ipc.url){
+          for(const id of progress.keys())target.send('lulu:knowledge-state',{id,progress:{error:true}});
+        }
+        progress.clear();
+      },
+      onEvent(message,reply){
+        if(message.inference){
+          const send=output=>reply({reply:message.inference,output});
+          host.run(message.data).then(send,()=>send(null));
+        }else if(message.event){
+          const {id,progress:state}=message.event;
+          if(state)progress.set(id,state);else progress.delete(id);
+          const target=getWindow()?.webContents;
+          if(target&&!target.isDestroyed()&&target.getURL()===ipc.url)
+            target.send('lulu:knowledge-state',message.event);
+        }
+      },
     });
-    return thread;
-  }
-  async function call(action,input={}) {
-    const reply=await new Promise(resolve=>{
-      const thread=open();
-      pending.set(++seq,resolve);
-      thread.postMessage({seq,action,input});
-    });
-    if (reply.error) throw Error(reply.error);
-    return reply.value;
-  }
+  const call=(action,input={})=>channel.request({action,input});
   async function authorize(sources,prior=[]) {
     if (!Array.isArray(sources)||sources.length>100) throw Error('请检查名称与来源');
     const spaces=await getWorkspaces();
@@ -81,8 +62,8 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
     }
     return result;
   }
-  ipcMain.handle('lulu:knowledge',async(event,action,input={})=>{
-    if (!trusted(event)||['restored','configure'].includes(action)) return {ok:false};
+  ipc.handle('lulu:knowledge',async(_event,action,input={})=>{
+    if (['restored','configure'].includes(action)) return {ok:false};
     try {
       if (action==='pick') {
         const directory=input.kind==='folder';
@@ -118,12 +99,14 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
   // No database or worker on first launch until a user opens the library.
   let initial;
   async function init(){
-    if(initial&&worker)return initial;
-    open();
-    return initial=host.ready().then(()=>call('configure',host.config())).catch(()=>{});
+    if(!initial)initial=host.ready().then(()=>call('configure',host.config())).catch(error=>{
+      initial=undefined;
+      throw error;
+    });
+    return initial;
   }
   fs.access(file).then(init).catch(()=>{});
-  app.on('will-quit',()=>{void worker?.terminate();});
+  app.on('will-quit',()=>{void channel.close();});
   const ready=async ids=>{
     await init();
     if(ids)return call('restored',{ids});
@@ -131,7 +114,7 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
     if(progress.size&&[...progress.values()].some(p=>!p.error))throw Error('知识库正在索引，请稍后重试');
   };
   async function networkChanged(){
-    if(worker){await host.ready();await reconfigure();}
+    if(channel.connected){await host.ready();await reconfigure();}
   }
   return Object.assign(ready,{host,libraries:()=>call('list'),networkChanged});
 }

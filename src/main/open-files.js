@@ -2,7 +2,7 @@ import path from 'node:path';
 import electron from 'electron';
 import { t } from '../shared/i18n.js';
 
-const { app, ipcMain, dialog } = electron;
+const { app, dialog } = electron;
 const extensions = ['md', 'mdx', 'markdown'];
 
 export function markdownArguments(args, cwd) {
@@ -13,7 +13,7 @@ export function markdownArguments(args, cwd) {
 
 // File associations can launch the process before Chromium or React exists.
 // Only deliver paths once the current renderer has subscribed.
-export function registerOpenFiles(getWindow) {
+export function registerOpenFiles({getWindow,ipc}) {
   const pending = new Set();
   let ready = null;
   function flush() {
@@ -38,14 +38,13 @@ export function registerOpenFiles(getWindow) {
     event.preventDefault();
     receive([file]);
   });
-  ipcMain.on('lulu:open-files-ready', ({sender}) => {
-    if (sender !== getWindow()?.webContents || ready === sender) return;
+  ipc.on('lulu:open-files-ready', ({sender}) => {
+    if (ready === sender) return;
     ready = sender;
     sender.once('did-start-loading', () => { if (ready === sender) ready = null; });
     flush();
   });
-  ipcMain.handle('lulu:choose-markdown', async ({sender}) => {
-    if (sender !== getWindow()?.webContents) return [];
+  ipc.handle('lulu:choose-markdown', async () => {
     const result = await dialog.showOpenDialog(getWindow(), {
       title:t('打开文件'),
       properties:['openFile','multiSelections'],

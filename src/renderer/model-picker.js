@@ -3,38 +3,13 @@ import {createPortal} from 'react-dom';
 import {Check,ChevronRight,RotateCcw,Zap} from 'lucide-react';
 import {t} from '../shared/i18n.js';
 import {compatibleLevels,effortLabels} from '../shared/ai-effort.js';
+import {useComposerPopup} from './composer-popup.js';
 import './model-picker.css';
 
 const mac=/Mac/.test(navigator.platform);
 
-// The composer itself can scroll. Anchor to the visible button without
-// enlarging that scroll area or clipping the model list inside the sidebar.
 function Popup({anchor,popup,page,children}) {
-  useLayoutEffect(()=>{
-    const node=popup.current,button=anchor.current;
-    function position() {
-      const box=button.getBoundingClientRect();
-      const above=box.top-15,below=innerHeight-box.bottom-15;
-      const flip=above<120&&below>above;
-      node.style.maxHeight=Math.min(page==='models'?320:190,flip?below:above)+'px';
-      node.style.left=Math.max(8,Math.min(box.right-node.offsetWidth,innerWidth-node.offsetWidth-8))+'px';
-      // The effort controls can change height when provider metadata arrives.
-      // Anchor the near edge directly, including before ResizeObserver fires.
-      node.style.top=flip?(box.bottom+7)+'px':'auto';
-      node.style.bottom=flip?'auto':(innerHeight-box.top+7)+'px';
-    }
-    position();
-    const resize=new ResizeObserver(position);
-    resize.observe(button);
-    resize.observe(node);
-    window.addEventListener('resize',position);
-    window.addEventListener('scroll',position,true);
-    return ()=>{
-      resize.disconnect();
-      window.removeEventListener('resize',position);
-      window.removeEventListener('scroll',position,true);
-    };
-  },[page]);
+  useComposerPopup(anchor,popup,page==='models'?320:190);
   return createPortal(<div className={'model-popup model-'+page} ref={popup}
     role={page==='tip'?'tooltip':page==='models'?'menu':'dialog'}
     aria-label={page==='models'?t('选择模型'):t('选择推理强度')}>{children}</div>,document.body);

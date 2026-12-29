@@ -7,6 +7,7 @@ import {currentNetwork,networkSettings} from './network-policy.js';
 import {readBundle,writeBundle,validate} from './backup-file.js';
 import {randomUUID} from 'node:crypto';
 import {fileMapper} from './migration-files.js';
+import {assetPlan} from './model-migration.js';
 import {readChats,writeChats} from './migration.js';
 
 const {dialog,ipcMain}=electron;
@@ -53,8 +54,17 @@ export function registerBackup({getWindow,renderer,ai,network,history,knowledge,
         if(hasSettings)Object.assign(header,{prefs:preferences(input.prefs),ai:await ai.snapshot(),
           network:currentNetwork(),history:await history('settings')});
         if(hasIndex)await knowledge();
+        let assets;
+        if(hasSettings||hasIndex){
+          const {config,packs}=await knowledge.host.snapshot(all&&input.includeModels===true);
+          if(hasSettings)header.retrieval=config;
+          if(hasIndex){
+            assets=assetPlan(knowledge.host.config(),packs,await knowledge.libraries(),input.includeVectors!==false);
+            header.assets=packs.map(({id,version})=>({id,version}));
+          }
+        }
         if(hasFiles||hasIndex) {
-          const summary=await history('pack',{kind,target,password,header,chats,records,
+          const summary=await history('pack',{kind,target,password,header,chats,records,assets,
             workspaces:hasFiles?await getWorkspaces():[],temporary:input.temporary||[]});
           return {ok:true,file:target,summary};
         }
@@ -107,7 +117,8 @@ export function registerBackup({getWindow,renderer,ai,network,history,knowledge,
       const responseData={ok:true};
       const commit=async()=>{
         if(kind==='settings')await history('configure',data.history);
-        if(hasFiles||hasIndex)Object.assign(responseData,await history('unpack',{source,password,kind,token,directory,folderName}));
+        if(hasFiles||hasIndex)Object.assign(responseData,await history('unpack',{source,password,kind,token,directory,folderName,
+          vectorDir:hasIndex?knowledge.host.config().index:undefined}));
       };
       if(hasSettings) {
         responseData.ai=await ai.restore(data.ai,()=>network(data.network,commit),all?chats:undefined,input.visible);
@@ -115,6 +126,7 @@ export function registerBackup({getWindow,renderer,ai,network,history,knowledge,
       } else if(hasChats)responseData.ai=await ai.restore(null,commit,chats,input.visible);
       else await commit();
       if(hasChats)Object.assign(responseData,{turns:data.turns,memories:data.memories||0});
+      if(hasSettings&&data.retrieval)await knowledge.host.restore(data.retrieval,all&&data.assets?.length?responseData.files.root:null,responseData.knowledge?.libraryIds);
       if(responseData.knowledge)await knowledge(responseData.knowledge.ids);
       return responseData;
     } catch(e) {

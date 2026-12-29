@@ -154,7 +154,7 @@ if (!gotLock) {
     app.setAppUserModelId('com.lulu.md');
     app.setName(APP_NAME);
     const context={getWindow:()=>mainWindow,renderer:RENDERER_INDEX};
-    const network=await registerNetwork(context);
+    const network=await registerNetwork(context,()=>knowledge.networkChanged());
     if (process.platform === 'darwin' && !isPackaged) {
       app.dock.setIcon(path.join(ICON_DIR, 'icon@2x.png'));
     }

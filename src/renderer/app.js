@@ -9,6 +9,7 @@ import {centerId,chatTab,useConversations} from './conversation-state.js';
 import {ChatList,chatActions} from './conversation-ui.js';
 import {AIPanel} from './ai-panel.js';
 import {KnowledgeDialog} from './knowledge.js';
+import {VectorProgress} from './model-settings.js';
 import {knowledge} from './knowledge-rag.js';
 import { t } from '../shared/i18n.js';
 import { applyPreferences, loadPreferences, savePreferences } from './preferences.js';
@@ -1384,6 +1385,7 @@ function App() {
           </div>
 
           <div className="status-bar">
+            <VectorProgress open={()=>setLibrary({})}/>
             <span>{activeTab ? activeTab.name : t('尚未打开文件')}</span>
             {activeTab&&/\.(md|markdown|mdx)$/i.test(activeTab.path)&&<HistoryStatus h={history} tab={activeTab}/>}
             {activeTab && ai?.enabled && ai.profiles.find(p => p.id === ai.active)?.autoComplete &&
@@ -1397,7 +1399,7 @@ function App() {
         </div>
         <AIPanel c={chats} slot={chatSlot} key={chatRevision} chatRef={chatRef} config={ai} open={aiOpen||chats.full} setOpen={setAIOpen} configure={() => setPage('ai')}
           knowledgeRequest={knowledgeRequest} consumed={()=>setKnowledgeRequest(null)}
-          openLibrary={()=>setLibrary({})} openSource={openSource}
+          openLibrary={initial=>setLibrary(initial||{})} openRetrieval={setPage} openSource={openSource}
           switchProfile={active => setAI(current => ({...current,active}))}
           tab={activeTab} tabs={openTabs} editor={editorRef} show={show} mode={viewMode} reveal={reveal}/>
       </div>
@@ -1435,6 +1437,7 @@ function App() {
         ai={ai} saveAI={config => {setAI(config); closePage(); show(t('已保存'),'success');}}/>}
 
       {library&&<KnowledgeDialog initial={library} workspaces={workspaces} close={()=>setLibrary(null)}
+        configure={setPage}
         openSource={openSource} profile={ai?.enabled&&ai.profiles.find(p=>p.id===ai.active)}
         ask={value=>{setKnowledgeRequest(value);setAIOpen(true);}}/>}
       <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)}

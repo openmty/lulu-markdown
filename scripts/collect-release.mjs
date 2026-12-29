@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFile } from '@electron/asar';
+import { verifyArchive } from './verify-archive.mjs';
 
 const [platform, arch] = process.argv.slice(2);
 assert.ok(['x64', 'arm64'].includes(arch), 'Expected x64 or arm64');
@@ -47,16 +47,8 @@ for (const file of ['app.asar', 'app/index.html', 'app/app.js', 'app/editor.js',
   checkFile(path.join(resources, file));
 }
 // A valid launcher alone cannot detect a missing worker or damaged ASAR offsets.
-const archive = path.join(resources, 'app.asar');
-assert.equal(JSON.parse(extractFile(archive, 'package.json')).version, version, 'Packaged version mismatch');
-for (const folder of ['main', 'shared', 'preload']) {
-  const dir = path.join('src', folder);
-  for (const name of fs.readdirSync(path.join(root, dir))) {
-    if (!/\.[cm]?js$/.test(name)) continue;
-    const file = path.join(dir, name);
-    assert.ok(extractFile(archive, file).equals(fs.readFileSync(path.join(root, file))), 'Packaged source differs: ' + file);
-  }
-}
+checkFile(path.join(resources,'lulu-ort','bin',!windows&&arch==='x64'?'napi-v3':'napi-v6',process.platform,arch,'onnxruntime_binding.node'));
+verifyArchive(resources);
 
 const target = platform + '-' + arch;
 const dir = path.join(root, 'build-output', 'packages', target);

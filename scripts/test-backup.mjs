@@ -207,8 +207,10 @@ async function test() {
     for(const kind of all?['all']:kinds) {
       selected=kind;
       await click('[data-backup='+kind+'-'+(phase==='export'?'export':'import')+']');
-      await until('!!q(".backup-form")');
-      await run('for (const el of document.querySelectorAll(".backup-form input"))el.value='+JSON.stringify(password)+';true');
+      // Index and model availability is checked asynchronously before export.
+      await until('!!q(".backup-form [data-backup=submit]:enabled")');
+      assert.equal(await run('!!q(".backup-form input[type=checkbox]")'),false,'No model or vector assets in this profile');
+      await run('for (const el of document.querySelectorAll(".backup-form input[type=password]"))el.value='+JSON.stringify(password)+';true');
       await click('[data-backup=submit]');
       await until('!!q(".backup-list [role=status],.backup-form [role=alert]")');
       assert.ok(await run('!!q(".backup-list")'),await run('q(".settings-content").innerText'));

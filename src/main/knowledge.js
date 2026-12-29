@@ -1,4 +1,5 @@
 import electron from 'electron';
+import {createModelHost} from './model-host.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import {Worker} from 'node:worker_threads';
@@ -18,6 +19,16 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
   const trusted=event=>event.sender===getWindow()?.webContents &&
     event.senderFrame===event.sender.mainFrame && event.senderFrame.url===pathToFileURL(renderer).href;
   let worker,seq=0;
+  const reconfigure=async()=>{
+    await call('configure',host.config());
+    getWindow()?.webContents.send('lulu:knowledge-state',{id:'',progress:null});
+  };
+  const host=createModelHost(getWindow,reconfigure);
+  ipcMain.handle('lulu:models',async(event,action,input)=>{
+    if(!trusted(event))return {ok:false};
+    try{return {ok:true,value:await host.handle(action,input)};}
+    catch{return {ok:false,error:t(action==='download'?'下载未完成，请检查网络策略和发布地址':'模型操作失败，请检查文件、架构或服务配置')};}
+  });
   function open() {
     if (worker) return worker;
     const thread=new Worker(new URL('./knowledge-worker.js',import.meta.url),{workerData:{file}});
@@ -32,6 +43,10 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
     thread.on('error',error=>{console.error('Knowledge worker:',error.code||error.name);disconnected();});
     thread.on('exit',disconnected);
     thread.on('message',message=>{
+      if(message.inference){
+        const send=output=>thread===worker&&thread.postMessage({reply:message.inference,output});
+        host.run(message.data).then(send,()=>send(null));return;
+      }
       if (message.event) {
         const {id,progress:state}=message.event;
         if (state) progress.set(id,state); else progress.delete(id);
@@ -67,7 +82,7 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
     return result;
   }
   ipcMain.handle('lulu:knowledge',async(event,action,input={})=>{
-    if (!trusted(event)||action==='restored') return {ok:false};
+    if (!trusted(event)||['restored','configure'].includes(action)) return {ok:false};
     try {
       if (action==='pick') {
         const directory=input.kind==='folder';
@@ -91,6 +106,7 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
         const prior=input.id && (await call('list')).find(item=>item.id===input.id);
         input.sources=await authorize(input.sources,prior?.detached?[]:prior?.sources);
       }
+      if(['list','search','retrieve','stats','clean','save'].includes(action))await init();
       const value=await call(action,input);
       if (action==='list') for (const item of value) item.progress=progress.get(item.id);
       return {ok:true,value};
@@ -100,11 +116,22 @@ export function registerKnowledge({getWindow,getWorkspaces,renderer}) {
     }
   });
   // No database or worker on first launch until a user opens the library.
-  fs.access(file).then(open).catch(()=>{});
+  let initial;
+  async function init(){
+    if(initial&&worker)return initial;
+    open();
+    return initial=host.ready().then(()=>call('configure',host.config())).catch(()=>{});
+  }
+  fs.access(file).then(init).catch(()=>{});
   app.on('will-quit',()=>{void worker?.terminate();});
-  return async ids=>{
+  const ready=async ids=>{
+    await init();
     if(ids)return call('restored',{ids});
     await call('list');
     if(progress.size&&[...progress.values()].some(p=>!p.error))throw Error('知识库正在索引，请稍后重试');
   };
+  async function networkChanged(){
+    if(worker){await host.ready();await reconfigure();}
+  }
+  return Object.assign(ready,{host,libraries:()=>call('list'),networkChanged});
 }

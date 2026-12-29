@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('lulu', {
   backup: (kind,action,input) => ipcRenderer.invoke('lulu:backup',kind,action,input),
   network: data => ipcRenderer.invoke('lulu:network',data),
   knowledge: (action,input) => ipcRenderer.invoke('lulu:knowledge',action,input),
+  models: (action,input) => action==='drop'?Promise.resolve({ok:false}):ipcRenderer.invoke('lulu:models',action,input),
+  dropModel: file => ipcRenderer.invoke('lulu:models','drop',{path:webUtils.getPathForFile(file)}),
   history: (action,input) => ipcRenderer.invoke('lulu:history',action,input),
   onKnowledgeState: callback => {
     const listener = (_event,state) => callback(state);

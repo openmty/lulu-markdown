@@ -1,7 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, Info, Palette, Sparkles, X, ArrowRight, ChevronLeft } from 'lucide-react';
 import {MemorySettings} from './conversation-settings.js';
-import {Brain} from 'lucide-react';
+import {Brain,Cpu,Database} from 'lucide-react';
+import {ModelSettings} from './model-settings.js';
 import { AISettings } from './ai-settings.js';
 import { NetworkSettings } from './knowledge.js';
 import { ShieldCheck } from 'lucide-react';
@@ -15,7 +16,8 @@ import {Caption,Help} from './setting-help.js';
 import { themes } from './preferences.js';
 
 const pages = {
-  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], memory:['AI 记忆',Brain], network:['网络与隐私',ShieldCheck], history:['历史版本',History],
+  appearance:['语言与外观', Palette], ai:['AI 助手',Sparkles], models:['本地模型',Cpu], retrieval:['知识库',Database],
+  memory:['AI 记忆',Brain], network:['网络与隐私',ShieldCheck], history:['历史版本',History],
   backup:['备份',HardDriveDownload], guide:['使用手册', BookOpen], about:['关于', Info],
 };
 
@@ -38,7 +40,7 @@ const steps = [
   ['[data-action=mode]', '两种编辑模式', tips.mode],
   ['.document-actions', '保存与导出', tips.export],
   ['[data-action=ai]', 'AI 助手', tips.ai],
-  ['[data-action=knowledge]', '知识库', '添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。'],
+  ['[data-action=knowledge]', '知识库', '新建知识库后，在 AI 助手中选「引用知识库」。点检索方式调整选项，展开回答上方的记录查看检索过程。'],
   ['[data-action=history]', '历史版本', tip],
   ['[data-action=settings]', '个性化与帮助', tips.settings],
 ];
@@ -117,9 +119,14 @@ function Manual() {
       '从时钟进入对话管理中心，按关键词定位消息，或批量归档、导出和恢复。分支只复制所选轮及之前的问答。',
       '在设置中管理 AI 记忆。默认仅手动保存，可限制文档、工作区、会话和模型。导入的记忆需编辑确认后启用。',
       '上下文超出预算可压缩为摘要。AI 压缩和智能标题可能计费。切换服务前请核对地址与问答范围。'],
+    ['本地模型','导入可信 ZIP 或目录后选择模型。也可把含 manifest.json 的目录放在模型目录下再扫描。','混合检索兼顾专有名词和相似表达。未启用向量模型时仍可用关键词。','选择专用重排模型后，可在「设置 → 知识库」开启默认重排，也可在搜索或提问时临时开启。','填写完整接口地址并测试。只有选择服务后才会发送查询或索引片段，迁移后需重新授权。','自动模式根据内存和线程数选取负载。编辑卡顿时选轻量。'],
     ['知识库','添加本地文档，按章节搜索并跳回原文。配置聊天模型后，可在 AI 助手中选择知识库提问。',
+      '在设置的知识库页对比关键词、语义、混合与重排结果。点击文件名可回到原文核对。',
+      '点搜索框下方的检索方式，可临时切换检索和重排。展开匹配数查看用时和排名。检索测试只比较可用方案。','可按库指定模型。切换模型或存储目录后在后台生成索引，保留原目录。','严格模式停止提问，智能提示先询问，宽松模式继续并提醒核实。',
       '点击顶部书架图标新建知识库，选择工作区、目录或文件。保存后自动更新本地索引。暂停后可继续，删除知识库不会删除文件。',
-      '在 AI 助手选择知识库和检索范围。普通问答发送检索片段，深度分析分批发送所选文档。点击回答中的编号查看原文。',
+      '在 AI 助手选择「引用知识库」，可搜索并勾选多个库。点检索方式调整本次提问或当前会话的设置。',
+      '专用模型重排和大模型重排只能选一种。AI 查询扩展和大模型重排会额外调用聊天模型。',
+      '展开回答上方的检索记录查看耗时、模型和片段数。点击引用编号回到原文。深度分析会在确认后分批发送所有已索引文档。',
       '在设置的网络与隐私中选择内网模式，按行填写允许的服务来源。离线模式仅允许本机服务。'],
     ['历史版本',tip,
       '点击编辑区底部的版本信息、顶部时钟或按 Ctrl+Alt+H 查看历史版本。',
@@ -127,7 +134,7 @@ function Manual() {
       '默认合并一分钟内的连续保存，每五分钟为未保存的修改记录草稿。可在设置中调整。',
       '选择版本后可对比当前内容或另一个版本。按 F7 跳到下一处。勾选变化并恢复，确认后再保存。图片默认恢复为副本。',
       '在历史版本页的「管理版本」中备份 ZIP，从历史中心导入。',privacy],
-    ['备份',migrationTip,filesTip,configurationTip,historyTip,chatsTip,indexTip,passwordTip,'合并历史并跳过重复版本，不会覆盖原文件。'],
+    ['备份',migrationTip,filesTip,configurationTip,historyTip,chatsTip,indexTip,'向量仅在内容和模型匹配时复用。离线迁移可选附带官方模型，备份会变大。',passwordTip,'合并历史并跳过重复版本，不会覆盖原文件。'],
     ['快捷键'],
   ];
   const samples = {
@@ -178,6 +185,8 @@ export function SettingsDialog({page, setPage, close, ...props}) {
         </header>
         <div key={page} className="settings-content">
           {page === 'appearance' && <Appearance {...props}/>}
+          {page === 'models' && <ModelSettings configure={setPage}/>}
+          {page === 'retrieval' && <ModelSettings library configure={setPage}/>}
           {page === 'network' && <NetworkSettings/>}
           {page === 'backup' && <BackupSettings prefs={props.prefs} data={props.historyData} restored={props.restored} backupInput={props.backupInput}
             busy={busy} setBusy={setBusy} openHistory={id=>{close();props.openHistory(id);}}/>}

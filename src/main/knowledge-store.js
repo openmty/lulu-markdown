@@ -191,8 +191,12 @@ export class KnowledgeStore {
     for (const id of ids) this.library(id);
     return params(ids);
   }
-  documents(ids) {
-    return this.db.prepare(`SELECT f.file,f.rev,length(f.summary)>0 summarized,count(c.id) chunks,sum(length(c.body)) chars
+  fileCount(ids) {
+    return this.db.prepare('SELECT COUNT(DISTINCT file) AS n FROM members WHERE library IN ('+this.scope(ids)+')').get(...ids).n;
+  }
+  documents(ids,compact=false) {
+    const length=compact?'0':'sum(length(c.body))';
+    return this.db.prepare(`SELECT f.file,f.rev,length(f.summary)>0 summarized,count(c.id) chunks,${length} chars
       FROM files f LEFT JOIN chunks c USING(file)
       WHERE f.file IN (SELECT file FROM members WHERE library IN (`+this.scope(ids)+`)) GROUP BY f.file ORDER BY f.file`)
       .all(...ids).map(row=>({...row,name:path.basename(row.file)}));

@@ -190,6 +190,16 @@ async function runTest() {
       }
       if(id==='en')assert.doesNotMatch(await run('q(".ai-settings").innerText'),/\p{Script=Han}/u);
     }
+    for(const [page,count] of [['models',3],['retrieval',2]]) {
+      await click('[data-page='+page+']');
+      await until('!!q(".lm-content")');
+      for(let tab=0;tab<count;tab++){
+        await click('[data-model-tab="'+tab+'"]');
+        await until('q("[data-model-tab]")!==null&&all("[data-model-tab]")['+tab+'].ariaPressed==="true"');
+        assert.ok(await run('q(".settings-content").scrollWidth<=q(".settings-content").clientWidth+1'),id+' '+page+' '+tab);
+        if(id==='en')assert.doesNotMatch(await run('q(".lm").innerText'),/\p{Script=Han}/u);
+      }
+    }
     await click('[data-page=backup]');
     await until('all(".backup-list button[data-backup]").length===12');
     await helpTopics('全部迁移','全局配置','原文件与工作区','全部历史版本','聊天记录','知识库索引');

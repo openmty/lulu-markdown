@@ -1,6 +1,6 @@
 import React from 'react';
 import {t} from '../shared/i18n.js';
-import {useLibraries} from './knowledge.js';
+import {ChevronRight,Check,TriangleAlert} from 'lucide-react';
 import MarkdownIt from 'markdown-it';
 
 const renderer=new MarkdownIt({html:false,breaks:true}).disable(['image','link','autolink']);
@@ -18,7 +18,7 @@ export function KnowledgeReply({turn,openSource}) {
       const n=e.target.closest('[data-cite]')?.dataset.cite;
       if (n&&refs[n-1]) openSource(refs[n-1]);
     }} dangerouslySetInnerHTML={{__html:renderer.render(answer,{refs})}}/>
-    <details className="kb-references">
+    {!!refs.length&&<details className="kb-references">
       <summary>{t('参考来源')} · {list.length} / {refs.length}</summary>
       <div>{list.map(i=>{
         const row=refs[i-1];
@@ -26,34 +26,31 @@ export function KnowledgeReply({turn,openSource}) {
           [{i}] {row.name} · L{row.line}–{row.last}<small>{row.heading||row.body.slice(0,90)}</small>
         </button>;
       })}</div>
-    </details>
+    </details>}
     {turn.notice&&<small>{turn.notice}</small>}
   </>;
 }
 
-export function KnowledgeOptions({value,change,disabled,openLibrary,endpoint}) {
-  const {items,error,ready}=useLibraries(true);
-  const selected=items.filter(item=>value.ids.includes(item.id));
-  const [expanded,setExpanded]=React.useState(!value.ids.length);
-  React.useEffect(()=>{
-    if (!ready||disabled||selected.length===value.ids.length) return;
-    change({...value,ids:selected.map(item=>item.id)});
-    if (!selected.length) setExpanded(true);
-  },[items,ready,disabled,value,change]);
-  return <details className="kb-options" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
-    <summary>{selected.map(x=>x.name).join(' · ')||t('请先选择知识库')} · {t(value.deep?'深度分析':'知识问答')}</summary>
-    <fieldset disabled={disabled}>
-      {items.map(item=><label key={item.id}><input type="checkbox" data-kb="select" value={item.id}
-        checked={value.ids.includes(item.id)} onChange={e=>change({...value,ids:e.target.checked?[...value.ids,item.id]:value.ids.filter(id=>id!==item.id)})}/>
-        {item.name} · {t('{count} 篇文档',{count:item.files})}</label>)}
-      <button className="btn" data-kb="manage" onClick={openLibrary}>{t('管理知识库')}</button>
-    </fieldset>
-    {error&&<small>{error}</small>}
-    <div>{Object.entries({expand:'AI 查询扩展',rerank:'AI 重排',deep:'深度分析'}).map(([key,label])=>
-      <label key={key}><input type="checkbox" data-kb={key} checked={!!value[key]}
-        disabled={disabled||(key!=='deep'&&value.deep)}
-        onChange={e=>change({...value,[key]:e.target.checked})}/>{t(label)}</label>)}</div>
-    <small>{t('扩展与重排会额外调用当前模型。深度分析将分批读取所有已索引文档。')}</small>
-    <small>{endpoint}</small>
+const timing=n=>Number.isFinite(n)?(n>=1000?(n/1000).toFixed(1)+' s':Math.max(0,n).toFixed(1)+' ms'):'';
+export function RetrievalTrace({trace}){
+  if(!Array.isArray(trace?.steps))return null;
+  const steps=trace.steps.filter(s=>typeof s?.label==='string');
+  if(!steps.length)return null;
+  const warn=steps.some(s=>s.failed||s.partial);
+  return <details className="kb-trace" data-warn={warn}>
+    <summary><ChevronRight size={14}/>{warn&&<TriangleAlert size={13}/>}
+      {t(trace.deep?'已完成深度分析':'已完成知识库检索')} · {timing(trace.ms)}
+    </summary>
+    <div>{steps.map((s,i)=>{
+      const problem=s.failed||s.partial;
+      return <div className="kb-step" key={i} data-warn={problem}>
+        {problem?<TriangleAlert size={13}/>:<Check size={14}/>}
+        <span>{t(s.label)}{problem?' · '+t('已降级'):''}</span>
+        <span>{s.count!=null?t('{count} 个片段',{count:s.count}):''}</span>
+        <span>{timing(s.ms)}</span>
+        {typeof s.model==='string'&&<small>{s.model}</small>}
+      </div>;
+    })}
+    <div className="kb-total">{t('已参考 {files} 篇文档的 {count} 个片段',{files:trace.files,count:trace.chunks})}</div></div>
   </details>;
 }

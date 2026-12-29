@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {readBundle,writeBundle,validate} from './backup-file.js';
 import {documentPath,writeHistory,restoreHistory} from './history-backup.js';
 import {knowledgeSnapshot,restoreKnowledge} from './knowledge-backup.js';
+import {readAssets,writeAssets} from './model-migration.js';
 import {extractFiles,inventory} from './migration-files.js';
 
 import {checkRecord} from './conversation-store.js';
@@ -91,6 +92,7 @@ export function exportMigration(store,p) {
     files?.write(write);
     if(kind==='all')writeHistory(store,write);
     if(index)index.write(write);
+    if(index&&p.assets)writeAssets(store.db,write,p.assets);
     return info;
   })));
 }
@@ -123,7 +125,7 @@ function workspaceWriter(store,mounted) {
   };
 }
 
-export function importMigration(store,{source,password,token,kind,directory,folderName},settings,pathKey) {
+export function importMigration(store,{source,password,token,kind,directory,folderName,vectorDir},settings,pathKey) {
   return readBundle(source,kind,password,reader=>{
     validate(token===reader.token);
     const header=reader.json();
@@ -148,6 +150,7 @@ export function importMigration(store,{source,password,token,kind,directory,fold
       attached(store,kind,()=>{
         const restoreIndex=()=>{
           result.knowledge=restoreKnowledge(store.db,reader,files);
+          if(header.assets)readAssets(reader,header,root,vectorDir);
           validate(result.knowledge.libraries===header.libraries&&result.knowledge.indexed===header.indexed);
         };
         if(kind==='all') {

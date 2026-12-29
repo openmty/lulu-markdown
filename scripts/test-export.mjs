@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import electron from 'electron';
+import {RendererIpc} from '../src/main/renderer-ipc.js';
 const { app, BrowserWindow, dialog, ipcMain } = electron;
 const project = fileURLToPath(new URL('../', import.meta.url));
 const packed = process.argv.includes('--packaged');
@@ -54,11 +55,13 @@ async function test() {
     }
     throw new Error('Timeout: ' + expr + '\n' + await run('document.body.innerText.slice(-500)'));
   };
+  const getWindow = () => win.isDestroyed()?null:win;
+  const context = {getWindow,ipc:new RendererIpc(electron.ipcMain,getWindow,path.join(renderer,'index.html'))};
   ipcMain.handle('lulu:workspace-list', () => [{ rootPath: fixture, name: '示例' }]);
-  (await load('file-tree.js')).registerFileTreeHandlers({ getWindow: () => win });
-  (await load('ai.js')).registerAI({getWindow:() => win, renderer:path.join(renderer,'index.html')});
-  (await load('history.js')).registerHistory({getWindow:() => win, renderer:path.join(renderer,'index.html')});
-  (await load('export.js')).registerExportHandlers({ getWindow: () => win });
+  (await load('file-tree.js')).registerFileTreeHandlers(context);
+  (await load('ai.js')).registerAI(context);
+  (await load('history.js')).registerHistory(context);
+  (await load('export.js')).registerExportHandlers(context);
   await win.loadFile(path.join(renderer, 'index.html'));
   await until('!!document.querySelector(".file-node")');
   await run('document.querySelector(".tour-skip")?.click()');

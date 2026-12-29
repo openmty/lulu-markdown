@@ -1,6 +1,5 @@
 import electron from 'electron';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {locales,t} from '../shared/i18n.js';
 import {themes} from '../shared/themes.js';
 import {currentNetwork,networkSettings} from './network-policy.js';
@@ -10,8 +9,8 @@ import {fileMapper} from './migration-files.js';
 import {assetPlan} from './model-migration.js';
 import {readChats,writeChats} from './migration.js';
 
-const {dialog,ipcMain}=electron;
-const names={settings:'全局配置',history:'全部历史版本',files:'原文件与工作区',chats:'聊天记录',knowledge:'知识库索引',all:'全部迁移'};
+const {dialog}=electron;
+const names={settings:'全局配置',history:'全部历史版本',files:'原文件与工作区',chats:'AI 对话与记忆',knowledge:'知识库索引',all:'全部迁移'};
 const modes={standard:'标准',intranet:'内网',offline:'离线'};
 function preferences(p) {
   validate(typeof p?.locale==='string'&&Object.hasOwn(locales,p.locale)&&typeof p.theme==='string'&&
@@ -19,12 +18,11 @@ function preferences(p) {
   return {locale:p.locale,theme:p.theme,toured:p.toured};
 }
 
-export function registerBackup({getWindow,renderer,ai,network,history,knowledge,getWorkspaces}) {
+export function registerBackup({getWindow,ipc,ai,network,history,knowledge,getWorkspaces}) {
   let busy=false;
   const canceled={ok:true,canceled:true};
-  ipcMain.handle('lulu:backup',async(event,kind,action,input)=>{
-    if(event.sender!==getWindow()?.webContents||event.senderFrame!==event.sender.mainFrame||
-       event.senderFrame.url!==pathToFileURL(renderer).href||typeof kind!=='string'||!Object.hasOwn(names,kind)||
+  ipc.handle('lulu:backup',async(_event,kind,action,input)=>{
+    if(typeof kind!=='string'||!Object.hasOwn(names,kind)||
        !['export','import'].includes(action))return {ok:false};
     if(busy)return {ok:false,error:t('正在处理备份')};
     busy=true;
@@ -49,7 +47,7 @@ export function registerBackup({getWindow,renderer,ai,network,history,knowledge,
           await history('export',{target,password});
           return {ok:true,file:target};
         }
-        const chats=[],records=hasChats?await ai.chats(input.visible):[];
+        const chats=[],records=hasChats?await ai.chats(input.visible,input):[];
         const header={created:Date.now(),models:0,libraryCount:records.length,memories:records.filter(r=>!r.turns).length,turns:records.reduce((n,p)=>n+(p.turns?.length||0),0)};
         if(hasSettings)Object.assign(header,{prefs:preferences(input.prefs),ai:await ai.snapshot(),
           network:currentNetwork(),history:await history('settings')});
@@ -90,6 +88,14 @@ export function registerBackup({getWindow,renderer,ai,network,history,knowledge,
         detail.push(t('{docs} 个文档 · {count} 个版本',data),t('合并历史并跳过重复版本，不会覆盖原文件。'));
       }
       if(hasSettings) {
+        if(data.retrieval!==undefined){
+          const model=data.retrieval;
+          validate(model&&typeof model==='object'&&!Array.isArray(model));
+          validate(model.services===undefined||Array.isArray(model.services)&&model.services.length<=2&&
+            model.services.every(s=>['embedding','rerank'].includes(s?.kind)&&typeof s.endpoint==='string'&&typeof s.model==='string'));
+          validate(model.overrides===undefined||model.overrides&&typeof model.overrides==='object'&&!Array.isArray(model.overrides));
+          await knowledge.host.ready();
+        }
         data.prefs=preferences(data.prefs);
         data.network=networkSettings(data.network);
         validate(Array.isArray(data.ai?.profiles)&&data.ai.profiles.length<=20&&data.history?.config);
@@ -126,8 +132,14 @@ export function registerBackup({getWindow,renderer,ai,network,history,knowledge,
       } else if(hasChats)responseData.ai=await ai.restore(null,commit,chats,input.visible);
       else await commit();
       if(hasChats)Object.assign(responseData,{turns:data.turns,memories:data.memories||0});
-      if(hasSettings&&data.retrieval)await knowledge.host.restore(data.retrieval,all&&data.assets?.length?responseData.files.root:null,responseData.knowledge?.libraryIds);
-      if(responseData.knowledge)await knowledge(responseData.knowledge.ids);
+      // The documents and databases are committed. Optional model installation
+      // and index activation must not turn a successful restore into a retry.
+      if(hasSettings&&data.retrieval)try{
+        await knowledge.host.restore(data.retrieval,all&&data.assets?.length?responseData.files.root:null,responseData.knowledge?.libraryIds);
+      }catch{responseData.modelWarning=true;}
+      if(responseData.knowledge)try{
+        await knowledge(responseData.knowledge.ids);
+      }catch{responseData.modelWarning=true;}
       return responseData;
     } catch(e) {
       // Do not propagate parser errors containing credentials or document text.

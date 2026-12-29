@@ -123,7 +123,11 @@ async function test() {
   assert.equal((await config()).enabled,false);
   assert.equal((await run('lulu.ai("chat",{id:"disabled",profileId:"unknown"})')).ok,false);
   await click('[data-action=ai]');
-  await until('!!field("configure")');
+  await until('!!field("configure")&&!!q("[data-memory=local]")');
+  await run('fill(q("[data-memory=local]"),"/memory")');
+  await until('!!q(".mem-local .mem-menu")');
+  await run('q("[data-memory=local]").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+  await until('!q(".mem-local .mem-menu")');
   await ai('configure');
   await until('!!field("enable")');
   await ai('enable');
@@ -609,11 +613,14 @@ async function test() {
   await chatClick('remember');
   await until('!!q("[data-chat=memory-text]")');
   await setChat('memory-text','偏好标记-876');
-  await setChat('memory-scope','global');
+  assert.equal(await run('!!q(\'[data-chat=memory-scope]\')'),false);
   await chatClick('save-memory');
   await until('!!q(".memory-card")');
   await click('.settings-dialog header button');
-  assert.ok((await ask(15,'测试偏好'))[0].content.includes('偏好标记-876'));
+  const preferenceReply=ask(15,'测试偏好');
+  await until('!!q("[data-memory=allow]")');
+  await click('[data-memory=allow]');
+  assert.ok((await preferenceReply)[0].content.includes('偏好标记-876'));
   for(const [ext,magic] of [['pdf','%PDF'],['docx','PK']]) {
     const file=path.join(dir,'history.'+ext);
     dialog.showSaveDialog=async()=>({filePath:file,canceled:false});
@@ -643,7 +650,11 @@ async function test() {
   await click('.chat-center .chat-select');
   await until('!!q(".ai-panel.expanded")&&document.querySelectorAll(".ai-turn").length===15');
   assert.equal(await run('q(".chat-link").title'),firstLink);
+  await ai('reference');
+  await until('!!q(".ai-picker input")');
+  assert.ok(await run('q(".ai-picker").getBoundingClientRect().bottom<field("reference").getBoundingClientRect().top'));
   await ai('switch');
+  await until('!q(".ai-picker")');
   await until('!!field("pick-model")');
   assert.ok(await run('q(".model-effort").getBoundingClientRect().bottom<field("switch").getBoundingClientRect().top'));
   await escape();
@@ -714,6 +725,44 @@ async function test() {
   await until('field("switch").textContent.includes("local-preview")');
   assert.ok(await run('field("switch").textContent.includes("High")'));
   assert.equal(await fs.readFile(path.join(notes,'发布计划.md'),'utf8'),sample);
+  // The composer scrolls independently, so DOM bounds alone cannot detect clipping.
+  const files=Array.from({length:14},(_,i)=>path.join(dir,'reference-'+i+(i===3?'-'+'正文'.repeat(18):'')+'.md'));
+  await Promise.all(files.map((file,i)=>fs.writeFile(file,'reference '+i)));
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:files});
+  await click('[data-action=open-file]');
+  await until('q(".editor-tab.active")?.innerText.includes("reference-13.md") && !!q(".md-editable-host[aria-busy=false]")');
+  await run(`window.pickerVisible=el=>{
+    const r=el.getBoundingClientRect();
+    return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth &&
+      [r.top+3,r.bottom-3].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+  };true`);
+  await ai('reference');
+  await until('!!q(".ai-picker input")');
+  const pickerBounds=()=>run(`(()=>{
+    const el=q('.ai-picker'),box=el.getBoundingClientRect(),button=field('reference').getBoundingClientRect();
+    return [pickerVisible(el.querySelector('input')),pickerVisible(field('browse')),box.bottom<=button.top,el.scrollWidth<=el.clientWidth+1];
+  })()`);
+  assert.deepEqual(await pickerBounds(),[true,true,true,true],'@ filter and browse must be fully visible');
+  await until('q(".ai-picker-list")?.scrollHeight>q(".ai-picker-list").clientHeight');
+  await run('q(".ai-picker-list").scrollTop=99999');
+  await until('pickerVisible(q(".ai-picker-list button:last-child"))');
+  assert.deepEqual(await pickerBounds(),[true,true,true,true]);
+  win.setContentSize(1280,790);
+  await until('Math.abs(innerWidth-1280)<=1 && pickerVisible(q(".ai-picker input")) && pickerVisible(field("browse"))');
+  assert.deepEqual(await pickerBounds(),[true,true,true,true]);
+  await run('fill(q(".ai-picker input"),"reference-13")');
+  await until('document.querySelectorAll(".ai-picker-list button").length===1');
+  await click('.ai-picker-list button');
+  await until('!q(".ai-picker") && q(".ai-attachments")?.textContent.includes("reference-13.md")');
+  await fill('input','@');
+  await until('!!q(".ai-picker input") && !q(".ai-picker input").value');
+  await escape();
+  await until('!q(".ai-picker")');
+  await ai('reference');
+  await until('!!q(".ai-picker")');
+  await run('field("input").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
+  await until('!q(".ai-picker")');
+  console.log('Document picker stays visible across scrolling, resizing, filtering and reopening.');
   console.log('AI settings, credentials, protocols, completion, review, attachments, vision, templates, usage, undo, privacy, stop and Mermaid passed.');
 }
 const timeout = setTimeout(() => {console.error('AI test timed out');app.exit(1);},140000);

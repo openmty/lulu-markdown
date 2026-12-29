@@ -20,7 +20,7 @@
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
-**[v0.4.3](CHANGELOG.md) 开发预览** · 输入「找回改动前的文章」，也能找到「恢复历史版本」。用 CPU 在本地检索，比较不同排序方式，再回到原文核对。正式下载以发布页为准。
+**[v0.4.4](CHANGELOG.md) 开发预览** · 换一篇文档，助手依然记得写作偏好。问起上次的项目决策，可以直接回到原始对话核对。正式下载以发布页为准。
 
 ## 从查找资料到导出文档
 
@@ -154,7 +154,7 @@ D -->|未找到| F(返回 404)
 
 ### 开发版预览 · AI 助手
 
-运行 `dev-ai-0-4-3` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
+运行 `dev-ai-0-4-4` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
 
 点击输入栏底部的模型名，或按 `Ctrl+Shift+M`（macOS 用 `⌘⇧M`）打开推理强度面板。再点面板里的模型名即可**切换模型**。需要恢复模型自身的推理设置时，点右上角的重置按钮。
 
@@ -176,8 +176,16 @@ D -->|未找到| F(返回 404)
 - **关联和发送范围**　点「＋」新建对话，默认关联当前文档。输入框默认不附带正文，可选择附带选中内容、当前文档或引用知识库。在会话标题旁的「⋯」中更改或解除关联，也可新建临时对话。
 - **保存与查找**　首次发送时选择是否在本机加密保存完整问答。点时钟搜索标题、路径、摘要或正文。管理中心支持批量归档、回收、恢复和导出 Markdown、PDF、DOCX。选择某条回答建立分支，不会带入之后的问答。
 - **控制上下文**　默认最多附带 6 轮，可在全局、模型或当前会话设置 0～100 轮。0 轮跳过历史和摘要。长对话默认本地压缩，AI 压缩和智能标题会调用当前服务，可能收费。
-- **管理记忆**　在「设置 → AI 记忆」维护全局、工作区、文档或会话偏好，限定有效期和允许的模型。默认仅手动记忆。临时对话不读写记忆，也不进入历史和备份。
-- **换机接续**　「聊天记录」合并会话、分支、备选回答、记忆、摘要、统计和已保存附件。导入内容需授权后才参与模型上下文。「全局配置」包含模型覆盖项、上下文与记忆设置。换目录推荐「全部迁移」。[查看设计与迁移范围](docs/conversations-0.4.2.md)
+- **管理记忆**　说「记住我喜欢简洁的回答」保存偏好，输入 `/memory` 查看记忆。到「设置 → AI 记忆」选择手动、建议或自动，授权模型并隔离工作区。旧会话需单独整理。临时对话不读写记忆，也不进入历史和备份。
+- **换机接续**　「AI 对话与记忆」合并会话、分支、备选回答、记忆、摘要、统计和已保存附件。导入内容需授权后才参与模型上下文。「全局配置」包含模型覆盖项、上下文与记忆设置。换目录推荐「全部迁移」。[查看设计与迁移范围](docs/conversations-0.4.2.md)
+
+### 让助手记住你的写作习惯
+
+在记忆管理中心按项目查看决策和讨论，或在「AI 对你的了解」中修正偏好。选择范文，审核并保存写作风格，再到会话菜单的「记忆设置」中指定风格。
+
+整理旧对话时，可单独选择建立索引或用 AI 提取记忆。「测试记忆」会展示候选、来源和预计 Token，无需调用聊天模型。[查看设计](docs/memory-0.4.4.md) · [查看 58 项复核与 CPU 实测](docs/memory-0.4.4-audit.md) · [稳定性审计与压力测试](docs/stability-0.4.4.md)
+
+![记忆管理中心与写作偏好](.github/screenshots/zh-CN/memory.png)
 
 查看 [0.3.0 操作与验证说明](docs/ai-0.3.0.md)，了解支持的图片、用量估算与本地测试方法。
 
@@ -202,10 +210,10 @@ Lulu MD 使用 Electron 访问本地文件，React 构建界面。正文模式�
 
 | 想改什么 | 入口 |
 | --- | --- |
-| 工作区、标签页和设置 | [React 主界面](src/renderer/app.js) · [主题](src/renderer/preferences.js) · [翻译](src/shared/messages.js) |
+| 工作区、标签页和设置 | [React 主界面](src/renderer/app.js) · [工作区树](src/renderer/workspace-panel.js) · [正文预览](src/renderer/markdown-preview.js) · [主题](src/renderer/preferences.js) · [翻译](src/shared/messages.js) |
 | 编辑命令和模式切换 | [CodeMirror 源码编辑器](src/editor/markdown-code-editor.js) · [可视化编辑](src/renderer/preview-editor.js) · [选区同步](src/renderer/selection.js) |
 | 图表、代码和数学公式 | [Visimer 编辑窗口](src/renderer/diagram-dialog.js) · [Mermaid 配色](src/shared/mermaid.js) · [代码高亮](src/editor/code-languages.js) · [KaTeX](src/shared/formulas.js) |
-| 文件访问与文档导出 | [Electron 进程通信](src/preload/preload.cjs) · [导出入口](src/main/export.js) · [DOCX 排版](src/main/word-export.js) · [Word 公式](src/main/word-formulas.js) |
+| 文件访问与文档导出 | [Electron 进程通信](src/preload/preload.cjs) · [文件保存](src/main/document-io.js) · [导出入口](src/main/export.js) · [DOCX 排版](src/main/word-export.js) · [Word 公式](src/main/word-formulas.js) |
 
 <details>
 <summary><strong>构建与回归测试</strong></summary>
@@ -248,7 +256,7 @@ npm run dist:mac -- --x64     # 仅 Intel Mac
 npm run dist:mac -- --arm64   # 仅 Apple Silicon Mac
 ```
 
-升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。在 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) 手动选择 `dev-ai-0-4-3` 可并行构建四个平台的测试包。开发分支只产出构建文件，只有 `main` 可选择创建发布草稿。详见[发布指南](.github/RELEASE.zh-CN.md)。
+升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。在 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) 手动选择 `dev-ai-0-4-4` 可并行构建四个平台的测试包。开发分支只产出构建文件，只有 `main` 可选择创建发布草稿。详见[发布指南](.github/RELEASE.zh-CN.md)。
 
 </details>
 

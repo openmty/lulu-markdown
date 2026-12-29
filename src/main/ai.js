@@ -2,15 +2,16 @@ import electron from 'electron';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
 import {replaceFile} from './document-io.js';
 import {t} from '../shared/i18n.js';
 import {AIError, endpointFor, requestAI} from './ai-client.js';
 import {aiTimeouts,minAISeconds,maxAISeconds} from '../shared/ai-timeouts.js';
+import {access} from '../shared/memory.js';
+import {memoryEngine} from './memory-engine.js';
 import {ConversationStore,legacySessions} from './conversation-store.js';
 import {options,contextDefaults,chatDefaults,persisted} from '../shared/conversations.js';
 
-const {app, ipcMain, safeStorage} = electron;
+const {app, safeStorage} = electron;
 const defaults = {enabled:false, remember:false, consent:false, options:chatDefaults, active:'', profiles:[], prompts:[]};
 
 function check(condition, message = '请检查 AI 设置') {
@@ -149,10 +150,10 @@ function conversation(input) {
   });
 }
 
-export function registerAI({getWindow, renderer}) {
+export function registerAI({ipc,modelHost}) {
+  const engine=memoryEngine(modelHost);
+  app.on('will-quit',()=>void engine({op:'reset'}));
   const file = path.join(app.getPath('userData'),'ai.json');
-  const trusted = event => event.sender === getWindow()?.webContents &&
-    event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(renderer).href;
   let config, running, saving = false;
   const library=new ConversationStore(app.getPath('userData'),{
     encrypt:plain=>secure(()=>safeStorage.encryptStringAsync(plain)),
@@ -182,11 +183,10 @@ export function registerAI({getWindow, renderer}) {
     }
     return config;
   }
-  ipcMain.on('lulu:ai-stop',(event,id) => {
-    if (trusted(event) && running?.id === id) running?.controller.abort();
+  ipc.on('lulu:ai-stop',(_event,id) => {
+    if (running?.id === id) running?.controller.abort();
   });
-  ipcMain.handle('lulu:ai',async (event,action,input) => {
-    if (!trusted(event)) return {ok:false};
+  ipc.handle('lulu:ai',async (event,action,input) => {
     try {
       const current = await load();
       if (action === 'read') return {ok:true,config:publicConfig(current)};
@@ -198,6 +198,7 @@ export function registerAI({getWindow, renderer}) {
         const profile=await profileFor(item,current,false);
         return {ok:true,levels:await requestAI(profile,action,[],AbortSignal.timeout(6000))};
       }
+      if(action==='memory')return {ok:true,value:await engine(input,current.options)};
       if(action==='library')return {ok:true,...await library.list(current.options)};
       if(action==='updateLibrary') {
         check(!saving,'请先停止当前请求');
@@ -215,6 +216,7 @@ export function registerAI({getWindow, renderer}) {
           const next = await buildConfig(input,current);
           await replaceFile(file,Buffer.from(JSON.stringify(next)));
           config = next;
+          if(!next.options.memory)await engine({op:'reset'});
           return {ok:true,config:publicConfig(next)};
         } finally { saving = false; }
       }
@@ -223,6 +225,8 @@ export function registerAI({getWindow, renderer}) {
       const chat = action === 'chat' || completion||action==='aux';
       const item = chat ? current.profiles.find(p => p.id === input.profileId) : input.profile;
       check(item && (!chat || current.enabled), '请先配置模型');
+      if(input.memoryRole==='extract')check(action==='aux'&&current.options.memory&&
+        access(current.options,'extract',item)==='allow','请先授权整理模型');
       if (completion && !input.manual) check(item.autoComplete);
       const id = string(input.id,64);
       const controller = new AbortController();
@@ -276,9 +280,9 @@ export function registerAI({getWindow, renderer}) {
         const {key}=await profileFor(profile,saved,false);
         profiles.push({...fields,key});
       }
-      return {...saved,profiles};
+      return {...saved,profiles,options:{...saved.options,grants:{}}};
     },
-    async chats(visible) {
+    async chats(visible,options={}) {
       const current=await load();
       check(!saving&&!running&&!visible?.busy,'请先停止当前请求');
       const {all}=await library.list(current.options);
@@ -287,7 +291,10 @@ export function registerAI({getWindow, renderer}) {
         if(['document','workspace','free'].includes(row.type)&&row.turns?.length)
           records.set(row.id,persisted(row,current.options.keepThinking));
       }
-      return [...records.values()];
+      return [...records.values()].map(row=>{
+        if(!row.turns)return options.memoryVectors?row:{...row,vec:undefined};
+        return {...persisted(row,current.options.keepThinking,!!options.chatVectors),memoryTask:undefined};
+      });
     },
     async restore(input,commit,chats,visible) {
       const current=await load();
@@ -299,6 +306,10 @@ export function registerAI({getWindow, renderer}) {
         const profiles=input?.profiles.map(({id,endpoint})=>({id,endpoint}));
         const next=input?await buildConfig(input,{profiles}):structuredClone(current);
         const rows=chats?[...legacySessions(chats),...chats.records]:[];
+        if(input){
+          next.options.grants={};
+          next.options.isolatedRoots=[...new Set([...current.options.isolatedRoots,...next.options.isolatedRoots.map(r=>chats?.mapPath?.(r)||r)])];
+        }
         if(chats&&!input)addMissingProfiles(next,rows);
         await replaceFile(file,Buffer.from(JSON.stringify(next)));
         try {

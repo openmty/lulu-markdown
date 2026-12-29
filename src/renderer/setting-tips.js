@@ -1,5 +1,29 @@
 // Values follow the locale order in shared/i18n.js. Separate topics disambiguate repeated labels.
 export const settingTips = {
+  "为历史对话建立检索索引": ["仅建索引时不会用 AI 提取偏好。可单独选择整理。","僅建索引時不會用 AI 提取偏好。可單獨選擇整理。","Index chats without AI extraction. Select review separately.","索引のみの場合は AI による抽出を行いません。","색인만 만들면 AI 추출은 실행되지 않습니다."],
+  "使用 AI 整理历史对话": ["仅使用授权的整理模型分析所选用户消息，可能产生费用。","僅使用授權的整理模型分析選取的訊息，可能產生費用。","Analyze selected user messages with the approved model. Fees may apply.","選択した発言を許可済みモデルで分析します。料金がかかる場合があります。","승인된 모델로 선택한 메시지를 분석합니다. 요금이 발생할 수 있습니다."],
+  "有效期": ["选择截止日期，到期后不再引用。留空表示长期保留。","選擇截止日期，到期後不再引用。留空表示長期保留。","Set the last date to use this memory. Leave blank for no expiry.","参照の最終日を選びます。空欄の場合は無期限です。","마지막 참조일을 선택합니다. 비워 두면 만료되지 않습니다."],
+  "专用模型重排": ["候选较多时用已授权模型优化顺序。重视速度时可关闭。","候選較多時用授權模型最佳化排序。重視速度時可關閉。","Rank many matches with an approved model. Disable for speed.","候補が多いときに許可済みのモデルで並べ替えます。速度優先ならオフにします。","후보가 많을 때 승인된 모델로 정렬합니다. 속도가 중요할 때는 끕니다."],
+  "存储与索引": ["查看文本及向量的估算大小。切换模型后可清理旧向量。","檢視文字和向量大小估算。切換模型後可清理舊向量。","Review estimated text and vector sizes. Remove stale vectors after switching models.","テキストとベクトルの推定容量を確認します。モデル変更後に古いベクトルを削除できます。","텍스트 및 벡터 예상 크기를 확인합니다. 모델 변경 후 오래된 벡터를 삭제할 수 있습니다."],
+  "AI 记忆": ["管理偏好、历史及模型权限。","管理偏好、歷史與模型權限。","Manage preferences, history and permissions.","好みや履歴、権限を管理します。","선호, 기록 및 권한을 관리합니다."],
+  "记忆模式": ["默认自动。可选择逐条确认或仅手动添加。","預設自動。可逐條確認或手動新增。","Automatic by default. Review suggestions or save manually.","初期値は自動です。提案の確認や手動保存も可能です。","기본은 자동입니다. 제안을 검토하거나 직접 저장하세요."],
+  "自动记住有价值的信息": ["识别偏好和决策。关闭后仍可手动添加。","識別偏好與決策。關閉後仍可手動新增。","Identify preferences and decisions. Turn off to save manually.","好みや決定を検出します。オフなら手動保存です。","선호와 결정을 인식합니다. 끄면 직접 저장합니다."],
+  "参考历史对话": ["查找已授权的旧问答。关闭后只用长期记忆。","搜尋已授權的舊問答。關閉後只用長期記憶。","Find approved chats. Turn off to use only saved memories.","許可済みの履歴を検索します。オフなら保存した記憶のみ使います。","허용된 대화를 검색합니다. 끄면 저장된 기억만 사용합니다."],
+  "设为重要记忆": ["优先引用，自动整理不会覆盖。","優先引用，自動整理不覆蓋。","Prioritize this rule and prevent automatic changes.","優先して参照し、自動変更から保護します。","우선 참조하며 자동 변경을 막습니다."],
+  "解除旧范围与模型限制": ["跨对话共享旧记忆时勾选。","跨對話共用舊記憶時勾選。","Share a legacy entry across approved chats.","許可済みチャットで共有する場合に選びます。","이전 기억을 승인된 대화에서 공유할 때 선택하세요."],
+  "记忆展示方式": ["更改通知，不影响保存规则。","變更通知，不影響儲存規則。","Change notifications without affecting storage.","通知のみ変更します。","저장 규칙 변경 없이 알림을 조정합니다."],
+  "历史对话参考范围": ["限制搜索时段，保留原记录。","限制搜尋期間，保留原記錄。","Limit lookback without deleting chats.","履歴を削除せず検索期間を制限します。","기록을 삭제하지 않고 기간을 제한합니다."],
+  "自定义天数": ["0 表示全部已授权历史。","0 表示所有已授權歷史。","Zero includes all approved history.","0 は許可した全履歴です。","0은 승인된 전체 기록입니다."],
+  "记忆整理模型": ["选择授权模型提取记忆和分析文风。","選擇授權模型提取記憶和分析文風。","Choose a model for extraction and style analysis.","抽出と文体分析のモデルを選びます。","추출과 문체 분석용 모델을 선택합니다."],
+  "记忆检索策略": ["向量不可用时自动使用关键词。","向量不可用時自動使用關鍵字。","Fall back to keywords if vectors are unavailable.","ベクトルが使えない場合はキーワードを使います。","벡터 사용 불가 시 키워드를 사용합니다."],
+  "记忆上下文预算": ["自动分配或指定 Token 上限。","自動分配或指定 Token 上限。","Allocate automatically or set a token cap.","自動配分かトークン上限を選びます。","자동 할당하거나 토큰 한도를 지정합니다."],
+  "记忆占比上限 (%)": ["限制记忆比例，为正文留出空间。","限制記憶比例，保留正文空間。","Cap memory usage to leave space for text.","本文のために記憶の割合を制限します。","본문 공간을 위해 기억 비율을 제한합니다."],
+  "模型服务授权": ["按用途授权。后台整理及远程检索需预先允许。","依用途授權。背景整理及遠端檢索須先允許。","Approve each use separately. Background review and remote search require prior approval.","用途ごとに許可します。自動整理と外部検索には事前許可が必要です。","용도별로 승인합니다. 자동 정리와 원격 검색은 사전 허용이 필요합니다."],
+  "隐私隔离工作区": ["阻止其他工作区读取本项目记录。","防止其他工作區讀取本專案記錄。","Keep project records out of other workspaces.","他の領域からの参照を防ぎます。","다른 공간의 참조를 막습니다."],
+  "隔离区使用通用写作偏好": ["允许通用偏好，不共享外部历史。","允許通用偏好，不共用外部歷史。","Allow general preferences without outside chats.","共通の好みのみ許可し、外部履歴は共有しません。","공통 선호만 허용하고 외부 대화는 공유하지 않습니다."],
+  "AI 对话与记忆": ["合并历史、风格和附件。临时对话除外，换机后重新授权。","合併歷史、文風及附件。臨時對話除外，換機後重新授權。","Merge chats, styles and attachments. Temporary chats are excluded. Reauthorize after migration.","履歴、文体、添付を統合します。一時チャットは除外し移行後に再許可します。","기록, 문체와 첨부를 병합합니다. 임시 대화는 제외하며 이전 후 재승인합니다."],
+  "记忆向量": ["包含记忆索引以加快恢复。","包含記憶索引以加快復原。","Include memory vectors for faster recovery.","記憶ベクトルを含めて復元を高速化します。","빠른 복원을 위해 기억 벡터를 포함합니다."],
+  "历史对话向量": ["历史索引较大，可在新设备重建。","歷史索引較大，可在新裝置重建。","Large chat vectors can be rebuilt after migration.","大きな履歴索引は新端末で再構築できます。","큰 대화 색인은 새 기기에서 재구축할 수 있습니다."],
   "问答模式": ["日常问题用知识问答，只发送匹配片段。要汇总全库时选择深度分析，确认后会分批发送全部已索引文档。","日常問題用知識問答，只傳送相符片段。要彙整全庫時選擇深度分析，確認後會分批傳送所有已索引文件。","For everyday questions, send matching passages. To review an entire collection, choose deep analysis and confirm sending all indexed documents in batches.","通常の質問では関連箇所を送信します。全体をまとめるときは詳細分析を選び、確認後に索引済み文書を分割送信します。","일반 질문에는 관련 구절만 보냅니다. 전체 내용을 종합하려면 심층 분석을 선택하세요. 확인 후 색인된 모든 문서를 나누어 보냅니다."],
   "重排方式": ["候选片段较多时，用专用模型重新排序。选择大模型重排会把问题和候选片段额外发送给聊天模型。优先速度时关闭重排。","候選片段較多時，用專用模型重新排序。大型語言模型重排會將問題和候選片段額外傳送給聊天模型。速度優先時請關閉。","Use a dedicated reranker to sort many candidates. Chat reranking sends your question and candidate passages to the chat model in an extra call. Turn it off for speed.","候補が多い場合は専用モデルで並べ替えます。チャットモデルを選ぶと質問と候補を追加送信します。速度を優先する場合はオフにします。","후보가 많을 때 전용 모델로 정렬하세요. 채팅 모델을 선택하면 질문과 후보 구절을 추가 전송합니다. 속도가 중요하면 끄세요."],
   "AI 查询扩展": ["用词与原文不同时可开启。聊天模型会收到问题，生成相关词并与原问题一起检索。","用詞與原文不同時可開啟。聊天模型會收到問題，產生相關詞並與原問題一起檢索。","If your wording differs from the source, send the question to the chat model to generate related terms for the same search.","原文と表現が異なる場合、チャットモデルに質問を送り、関連語を追加して検索します。","원문과 표현이 다를 때 질문을 채팅 모델에 보내 관련 검색어를 받아 함께 검색합니다."],
@@ -46,13 +70,6 @@ export const settingTips = {
     "Configure and test a model, then save. For longer reviews, adjust the turn count and context window under Context.",
     "モデルを設定して接続テスト後に保存します。長文のレビューにはコンテキストの往復数とサイズを調整します。",
     "모델을 설정하고 연결을 테스트한 뒤 저장하세요. 긴 문서를 검토할 때는 컨텍스트에서 대화 횟수와 창 크기를 조절하세요."
-  ],
-  "AI 记忆": [
-    "把常用偏好保存为记忆，后续提问时可自动带上。新增时选择适用范围，例如只给一个项目使用特定术语。",
-    "把常用偏好儲存為記憶，後續提問時可自動帶入。新增時選擇適用範圍，例如只讓一個專案使用特定術語。",
-    "Save preferences for future requests. Set the scope when adding a memory to keep terminology specific to a project.",
-    "好みを記憶に保存し、次の質問に反映できます。プロジェクト専用の用語は追加時に適用範囲を限定します。",
-    "선호 사항을 저장해 다음 질문에 반영합니다. 특정 프로젝트에서만 쓸 용어는 기억을 추가할 때 범위를 지정하세요."
   ],
   "网络与隐私": [
     "选择允许访问的网络范围，保存后对新请求生效。公司私有服务可选内网，再填写允许的地址。",
@@ -327,13 +344,6 @@ export const settingTips = {
     "過去の会話と要約に使う割合です。既定は 30% です。長文のレビューでは下げると本文の枠が増えます。",
     "이전 문답과 요약이 차지할 비율로 기본값은 30%입니다. 긴 문서 검토 시 낮춰 본문 공간을 확보하세요."
   ],
-  "记忆占比上限 (%)": [
-    "限制每次发送的相关记忆占用的比例，默认 5%。项目术语较多时可适当提高，减少时可为正文留出空间。",
-    "限制每次傳送的相關記憶占比，預設 5%。專案術語較多時可調高，調低可為原文留出空間。",
-    "Limit the window used for relevant memories to 5% by default. Raise it for a large glossary or lower it for more source text.",
-    "記憶が使える割合は既定で 5% です。プロジェクト用語が多い場合は増やし、本文を優先する場合は減らします。",
-    "기억에 쓰는 비율은 기본 5%입니다. 용어가 많으면 높이고 본문 공간이 필요하면 낮추세요."
-  ],
   "压缩阈值 (%)": [
     "控制何时开始尝试压缩较早的对话，默认 75%。连续长聊可降低阈值，让摘要更早介入。需先开启上下文压缩。",
     "控制何時嘗試壓縮較早的對話，預設 75%。長時間交談可調低，讓摘要更早介入。需先開啟上下文壓縮。",
@@ -361,13 +371,6 @@ export const settingTips = {
     "Enable to send matching preferences with requests. Turn off to pause use without deleting saved memories.",
     "有効にすると範囲に合う好みを質問と一緒に送ります。一時的に止めても保存済みの記憶は残ります。",
     "켜면 범위에 맞는 선호 사항을 질문과 함께 전송합니다. 잠시 끄더라도 저장한 기억은 남습니다."
-  ],
-  "记忆模式": [
-    "默认仅手动添加。想逐条确认可选智能建议，愿意让系统自动保存部分简短偏好可选自动记忆。",
-    "預設僅手動新增。要逐一確認可選智慧建議，願意讓系統自動儲存部分簡短偏好可選自動記憶。",
-    "Manual is the default. Choose suggestions to review each candidate or automatic mode to save some short preferences directly.",
-    "既定は手動です。毎回確認するには提案を、一部の短い好みを直接保存するには自動を選びます。",
-    "기본값은 수동입니다. 하나씩 확인하려면 추천을, 짧은 선호 사항 일부를 바로 저장하려면 자동을 선택하세요."
   ],
   "搜索记忆": [
     "输入记忆内容中的关键词，例如「标题」，查找并修改已有偏好。清空关键词即可恢复列表。",
@@ -417,13 +420,6 @@ export const settingTips = {
     "Influence ordering within a scope. Set key writing rules to high and occasional preferences to low.",
     "同じ範囲での選択順に影響します。重要な執筆ルールは高、参考程度の好みは低にします。",
     "같은 범위 안의 선택 순서에 영향을 줍니다. 핵심 규칙은 높게, 참고용 선호는 낮게 설정하세요."
-  ],
-  "有效期": [
-    "选择截止日期或快捷天数，到期后停止带入。短期活动可设 7 天，长期偏好可选永久保留。",
-    "選截止日期或快捷天數，到期後停止帶入。短期活動可設 7 天，長期偏好可選永久保留。",
-    "Pick a date or duration. The memory stops being used after expiry. Try 7 days for a campaign or forever for lasting preferences.",
-    "期限を過ぎると使われません。短い企画には 7 日、長期の好みには無期限を選びます。",
-    "날짜나 기간을 선택하면 만료 후 사용이 중단됩니다. 단기 행사는 7일, 장기 선호는 영구를 선택하세요."
   ],
   "启用": [
     "勾选后这条记忆才可参与匹配。项目搁置时取消勾选并保存，以后可重新启用。",

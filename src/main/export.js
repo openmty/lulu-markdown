@@ -28,9 +28,9 @@ async function exportDirectory(sourcePath) {
   return path.dirname(sourcePath);
 }
 
-export function registerExportHandlers({ getWindow }) {
+export function registerExportHandlers({ getWindow, ipc }) {
   let busy = false;
-  electron.ipcMain.handle('lulu:export-run', async ({ sender }, params) => {
+  ipc.handle('lulu:export-run', async ({ sender }, params) => {
     const parent = getWindow();
     if (!parent || parent.webContents !== sender) return { ok: false, error: t('编辑器窗口不可用') };
     if (busy) return { ok: false, error: t('已有文档正在导出') };

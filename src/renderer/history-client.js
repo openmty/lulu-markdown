@@ -42,13 +42,24 @@ export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDo
   const previous=useRef(),ranges=useRef(new Map()),prompted=useRef(new Set()),timer=useRef(new Map());
   const visible=activeTabId===historyId;
   const root=path=>workspaces.map(w=>w.rootPath).filter(r=>pathKey(path).startsWith(pathKey(r).replace(/\/$/,'')+'/')).sort((a,b)=>b.length-a.length)[0];
-  const find=path=>path&&data.docs.find(d=>!d.deleted&&pathKey(path)===pathKey(d.path));
-  const excluded=path=>data.excluded.some(file=>pathKey(file)===pathKey(path));
+  const locations=React.useMemo(()=>{
+    const live=new Map();
+    for(const doc of data.docs){
+      if(doc.deleted)continue;
+      const key=pathKey(doc.path);
+      if(!live.has(key))live.set(key,doc);
+    }
+    return {live,excluded:new Set(data.excluded.map(file=>pathKey(file)))};
+  },[data]);
+  const find=path=>path&&locations.live.get(pathKey(path));
+  const excluded=path=>locations.excluded.has(pathKey(path));
   const tabFor=path=>latest.current.documents.find(tab=>!tab.closed&&pathKey(tab.path)===pathKey(path));
   const report=useCallback(e=>show(e.message,'error'),[show]);
-  const knownPaths=useRef(new Map());
+  const knownPaths=useRef(new Map()),refreshId=useRef(0);
   const refresh=useCallback(async(poll=false)=>{
+    const id=++refreshId.current;
     const result=await call(poll?'poll':'list');
+    if(id!==refreshId.current)return result;
     const moves=new Map();
     for(const d of result.docs) {
       const last=d.paths?.at(-1);
@@ -95,6 +106,8 @@ export function useHistory({documents,activeTab,activeTabId,setActiveTabId,setDo
   useEffect(()=>{
     if(!data.docs.length) return;
     const tick=async()=>{
+      const ids=new Set(latest.current.documents.map(tab=>tab.id));
+      for(const id of timer.current.keys())if(!ids.has(id))timer.current.delete(id);
       for(const tab of latest.current.documents) {
         const d=find(tab.path);
         const minutes=d?.options.draft??data.config.draft;

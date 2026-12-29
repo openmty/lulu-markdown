@@ -135,7 +135,7 @@ function Compare({libs,save,configure}){
   if(ranker)plans.push([available?'hybrid':'keyword',true]);
   const cancel=()=>task.current?.abort();
   useEffect(()=>cancel,[]);
-  const version=JSON.stringify(selected.map(x=>[x.id,x.updated,x.retrieval?.embedding,x.retrieval?.ready,x.retrieval?.ranker]));
+  const version=JSON.stringify(selected.map(x=>[x.id,x.retrieval?.embedding,x.retrieval?.ready,x.retrieval?.ranker]));
   useEffect(()=>{cancel();setRows([]);},[version,questions]);
   const [progress,setProgress]=useState('');
   const lines=questions.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,100);
@@ -239,11 +239,11 @@ export function ModelSettings({library=false,configure}){
       const r=await window.lulu.models('state');
       if(version!==sequence.current)return;
       if(!r.ok)throw Error(r.error);
-      set(r.value);
-      if(!library&&tab!==2)return;
+      // Don't expose an actionable test tab until its library selection exists.
+      if(!library){set(r.value);if(tab!==2)return;}
       const [items,info]=await Promise.all([library?knowledge('list'):null,tab===0||!library?knowledge('stats'):null]);
       if(version!==sequence.current)return;
-      if(items)setLibs(items);
+      if(items){setLibs(items);set(r.value);}
       if(info)setStats(info);
     }catch(e){if(version===sequence.current)fail(e.message);}
   },[library,tab]);

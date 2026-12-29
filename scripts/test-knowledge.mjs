@@ -53,7 +53,7 @@ async function test() {
     process.env.LOCALAPPDATA=dir;
     Object.defineProperty(app,'isPackaged',{value:true});
     const {version}=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8'));
-    const resources=path.resolve(out,'../release/v'+version,'win-unpacked/resources');
+    const resources=path.resolve(process.env.LULU_TEST_RELEASE||path.resolve(out,'../release/v'+version),'win-unpacked/resources');
     Object.defineProperty(process,'resourcesPath',{value:resources});
     await import(pathToFileURL(path.join(resources,'app.asar','src/main/index.js')));
   } else await import('../src/main/index.js');

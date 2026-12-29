@@ -1,12 +1,11 @@
 import electron from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {replaceFile} from './document-io.js';
 import {allowed,currentNetwork,setNetwork,networkSettings} from './network-policy.js';
 
-export async function registerNetwork({getWindow,renderer},onChange) {
-  const {app,session,ipcMain}=electron;
+export async function registerNetwork({ipc},onChange) {
+  const {app,session}=electron;
   const file=path.join(app.getPath('userData'),'network.json');
   let saving=false;
   async function save(next,commit) {
@@ -22,9 +21,7 @@ export async function registerNetwork({getWindow,renderer},onChange) {
   try {setNetwork(JSON.parse(await fs.readFile(file,'utf8')));}
   catch(e) {if (e.code!=='ENOENT') setNetwork({mode:'offline',origins:[]});}
   session.defaultSession.webRequest.onBeforeRequest((details,respond)=>respond({cancel:!allowed(details.url)}));
-  ipcMain.handle('lulu:network',async (event,data)=>{
-    if (event.sender!==getWindow()?.webContents||event.senderFrame!==event.sender.mainFrame||
-        event.senderFrame.url!==pathToFileURL(renderer).href) return {ok:false};
+  ipc.handle('lulu:network',async (_event,data)=>{
     try {
       if (data) {await save(networkSettings(data));await onChange?.();}
       return {ok:true,value:currentNetwork()};

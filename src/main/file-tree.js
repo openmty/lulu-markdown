@@ -1,15 +1,9 @@
 import { t } from '../shared/i18n.js';
-import electronModule from 'electron';
+import electron from 'electron';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readDocument, writeDocument } from './document-io.js';
-
-// `electron` is CJS; the namespace import's default is the Electron module
-// object. In a bare Node context (tests, docs generation) it is undefined,
-// in which case these handlers are no-ops rather than throwing.
-const electron = electronModule?.default || electronModule || null;
-const ipcMain = electron?.ipcMain;
+import { documentTarget, readDocument, writeDocument } from './document-io.js';
 
 function childPath(dir, name) {
   if (typeof name !== 'string' || !name.trim() || name === '.' || name === '..' ||
@@ -19,13 +13,8 @@ function childPath(dir, name) {
   return path.join(dir, name);
 }
 
-export async function registerFileTreeHandlers({ getWindow }) {
-  if (!ipcMain) {
-    // No Electron available: skip registration entirely.
-    return;
-  }
-
-  ipcMain.handle('lulu:choose-image', async (_event, sourcePath) => {
+export function registerFileTreeHandlers({ getWindow, ipc }) {
+  ipc.handle('lulu:choose-image', async (_event, sourcePath) => {
     const { canceled, filePaths } = await electron.dialog.showOpenDialog(getWindow(), {
       properties: ['openFile'], title: t('选择图片'),
       filters: [{ name: t('图片'), extensions: ['png','jpg','jpeg','gif','webp','svg','bmp'] }],
@@ -36,7 +25,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     return { url: relative, src: pathToFileURL(file).href, label: path.parse(file).name };
   });
 
-  ipcMain.handle('lulu:fs-read-file', async (_event, filePath) => {
+  ipc.handle('lulu:fs-read-file', async (_event, filePath) => {
     try {
       return {ok:true, ...await readDocument(filePath)};
     } catch (error) {
@@ -44,8 +33,8 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:show-in-folder', async ({sender}, target) => {
-    if (sender !== getWindow()?.webContents || typeof target !== 'string' || !path.isAbsolute(target)) return {ok:false};
+  ipc.handle('lulu:show-in-folder', async (_event, target) => {
+    if (typeof target !== 'string' || !path.isAbsolute(target)) return {ok:false};
     const file = path.resolve(target);
     try {
       await fsp.access(file);
@@ -61,7 +50,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-write-file', async (_event, filePath, content, expected) => {
+  ipc.handle('lulu:fs-write-file', async (_event, filePath, content, expected) => {
     try {
       return await writeDocument(filePath,content,expected);
     } catch (error) {
@@ -69,7 +58,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-rename', async (_event, oldPath, name) => {
+  ipc.handle('lulu:fs-rename', async (_event, oldPath, name) => {
     try {
       const target = childPath(path.dirname(oldPath), name);
       if (path.relative(oldPath, target)) {
@@ -122,10 +111,10 @@ export async function registerFileTreeHandlers({ getWindow }) {
       pendingTargets.delete(destination);
     }
   }
-  ipcMain.handle('lulu:fs-copy', (_event, source, target) => transfer(source,target,false));
-  ipcMain.handle('lulu:fs-move', (_event, source, target) => transfer(source,target,true));
+  ipc.handle('lulu:fs-copy', (_event, source, target) => transfer(source,target,false));
+  ipc.handle('lulu:fs-move', (_event, source, target) => transfer(source,target,true));
 
-  ipcMain.handle('lulu:fs-delete', async (_event, filePath) => {
+  ipc.handle('lulu:fs-delete', async (_event, filePath) => {
     try {
       await fsp.rm(filePath, { recursive: true, force: false });
       return { ok: true };
@@ -134,7 +123,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-create-file', async (_event, dirPath, name) => {
+  ipc.handle('lulu:fs-create-file', async (_event, dirPath, name) => {
     try {
       const target = childPath(dirPath, name);
       await fsp.writeFile(target, '', { flag:'wx' });
@@ -145,7 +134,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-create-dir', async (_event, dirPath, name) => {
+  ipc.handle('lulu:fs-create-dir', async (_event, dirPath, name) => {
     try {
       const target = childPath(dirPath, name);
       await fsp.mkdir(target);
@@ -156,7 +145,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-list-dir', async (_event, dirPath) => {
+  ipc.handle('lulu:fs-list-dir', async (_event, dirPath) => {
     try {
       const entries = await fsp.readdir(dirPath, { withFileTypes: true });
       return {
@@ -169,7 +158,7 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
   });
 
-  ipcMain.handle('lulu:fs-save-as', async (_event, content, openPaths = []) => {
+  ipc.handle('lulu:fs-save-as', async (_event, content, openPaths = [], source) => {
     const result = await electron.dialog.showSaveDialog(getWindow(), {
       title: t('另存为'),
       defaultPath: 'untitled.md',
@@ -183,12 +172,15 @@ export async function registerFileTreeHandlers({ getWindow }) {
     }
     try {
       const resolve = file => fsp.realpath(file).catch(() => path.resolve(file));
-      const target = await resolve(result.filePath);
+      const target = await documentTarget(result.filePath);
       const others = await Promise.all(openPaths.map(resolve));
       if (others.some(file => !path.relative(file,target))) {
         return {ok:false,error:t('目标文件已在其他标签页打开，请选择其他位置')};
       }
-      return {...await writeDocument(result.filePath,content),path:result.filePath};
+      if (source?.path && !path.relative(await resolve(source.path),target)) {
+        return {...await writeDocument(target,content,source.revision),path:source.path,sameDocument:true};
+      }
+      return {...await writeDocument(target,content),path:result.filePath};
     } catch (error) {
       return { ok: false, error: error?.message || String(error) };
     }

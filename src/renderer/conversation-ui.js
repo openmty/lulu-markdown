@@ -1,8 +1,10 @@
 import React,{useEffect,useState} from 'react';
 import {ArrowLeft,History,MessageSquare,MessageSquarePlus,MessageSquareText,Brain,Plus,Pin,Star,Archive,Trash2,RotateCcw,Maximize2,Minimize2,MoreHorizontal,Download,GitBranch,BarChart3,Pencil,Shield,FileText,Folder,Unlink} from 'lucide-react';
 import {t} from '../shared/i18n.js';
-import {basename,stats,within,isPrivate,modelKey,pathId} from '../shared/conversations.js';
+import {basename,stats,within,isPrivate,pathId} from '../shared/conversations.js';
 import {Caption} from './setting-help.js';
+import {MemorySwitches} from './memory-chat.js';
+import {realm,projectOf,effectiveRoot} from '../shared/memory.js';
 import {types} from './conversation-settings.js';
 import {citedMarkdown} from './knowledge-rag.js';
 import {sizes} from './history-storage.js';
@@ -12,7 +14,6 @@ export function chatActions(path,type) {
   return [
     ['new',file?'为此文件新建对话':'为此工作区新建对话',MessageSquarePlus,'新对话会记住关联位置，不会自动发送正文。'],
     ['history',file?'查看此文件的对话':'查看此工作区的对话',MessageSquareText,'只显示关联到这里的对话，点击一条即可继续。'],
-    ['memory','AI 记忆',Brain],
   ].map(([action,name,Icon,hint])=>({label:t(name),hint:hint&&t(hint),icon:<Icon size={13}/>,
     run:()=>window.dispatchEvent(new CustomEvent('lulu-chat',{detail:{path,type,action}}))}));
 }
@@ -186,7 +187,11 @@ function Association({c}) {
   if(s.link)(s.type==='workspace'?roots:paths).set(pathId(s.link),s.link);
   function change(link) {
     const type=!link?'free':roots.has(pathId(link))?'workspace':'document';
-    c.patch(s.id,{type,link});
+    const boundary=effectiveRoot(c.p,link);
+    if(s.turns.length&&link&&pathId(realm(c,s))!==pathId(boundary)){
+      c.show(t('工作区隔离范围不同，请新建对话'),'error');return;
+    }
+    c.patch(s.id,{type,link,...(!s.turns.length&&{project:'',boundary})});
     c.suggest('');
   }
   const group=(items,title)=>{
@@ -217,14 +222,14 @@ export function ChatMenu({c,busy,compress}) {
   return <section className="chat-sheet ai-settings">
     <ChatHead c={c}>{t('当前会话')}</ChatHead>
     <fieldset disabled={busy}>
-      {!isPrivate(s)&&<Association c={c}/>}
+      {!isPrivate(s)&&<><Association c={c}/><MemorySwitches c={c}/></>}
       <div className="ai-row"><input maxLength={100} data-chat="rename" placeholder={t('会话标题')} value={title} onChange={e=>name(e.target.value)}/>
         <button className="btn" onClick={()=>{patch({title:title.trim(),custom:true});c.setPanel('');}}>{t('重命名')}</button></div>
       {!isPrivate(s)&&<>
         <div className="chat-actions">{[['pin','置顶'],['fav','收藏'],['archive','归档']].map(([k,v])=><button key={k} className="btn" aria-pressed={!!s[k]} onClick={()=>patch({[k]:!s[k]})}>{t(v)}</button>)}</div>
         <div className="chat-actions">
           <button className="btn" disabled={!s.turns.length} onClick={()=>c.fork(s.turns.length-1)}>{t('复制会话')}</button>
-          <button className="btn" onClick={()=>c.editMemory({scope:'session',link:s.id,source:s.id})}>{t('AI 记忆')}</button>
+
           <button className="btn" onClick={()=>c.remove([s])}>{t('删除')}</button>
         </div>
       </>}
@@ -279,8 +284,8 @@ export function ChatTools({c,turn,index,busy,choose}) {
   }
   return <>
     {!busy&&!isPrivate(s)&&<>
-      {c.p.memory&&<IconButton icon={Brain} label="记住" data-chat="remember" onClick={()=>c.editMemory({scope:'session',link:s.id,source:s.id,turnId:turn.id,
-        models:[modelKey(c.profile)],text:(getSelection()?.toString()||turn.answer).slice(0,2000)})}/>}
+      {c.p.memory&&s.writeMemory!==false&&!s.imported&&<IconButton icon={Brain} label="记住" data-chat="remember" onClick={()=>c.editMemory({project:turn.project||projectOf(c),boundary:turn.boundary||realm(c),source:s.id,turnId:turn.id,
+        text:(getSelection()?.toString()||turn.answer).slice(0,2000)})}/>}
       <IconButton icon={GitBranch} label="分支" data-chat="branch" onClick={()=>c.fork(index)}/>
       <IconButton icon={Pencil} label="编辑后提问" onClick={()=>c.fork(index,true)}/>
       <IconButton icon={Trash2} label="删除" onClick={()=>{if(confirm(t('删除此轮问答？'))){

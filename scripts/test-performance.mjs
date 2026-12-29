@@ -3,7 +3,7 @@ import electron from 'electron';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import {performance} from 'node:perf_hooks';
 
@@ -32,7 +32,13 @@ async function test(){
     w.webContents.once('did-finish-load',resolve);
   }));
   process.argv.push('--',file);
-  await import('../src/main/index.js');
+  if(process.argv.includes('--packaged')){
+    const resources=path.resolve(process.env.LULU_TEST_RELEASE||path.join(root,'release'),'win-unpacked/resources');
+    process.env.LOCALAPPDATA=profile;
+    Object.defineProperty(app,'isPackaged',{value:true});
+    Object.defineProperty(process,'resourcesPath',{value:resources});
+    await import(pathToFileURL(path.join(resources,'app.asar','src/main/index.js')));
+  }else await import('../src/main/index.js');
   await loaded;
   const run=js=>win.webContents.executeJavaScript(js);
   const until=async js=>{
@@ -49,6 +55,47 @@ async function test(){
   await until('!!q(".md-editable-host[aria-busy=false]") && document.querySelectorAll(".workspace-files .file-node").length===481');
   const ready=Math.round(performance.now()-started);
   const metrics={paragraphs:2400,workspaceFiles:481,bytes:Buffer.byteLength(text),ready};
+  // Opt-in contention check. Only the isolated, generated workspace is indexed.
+  // Force a full vector scan throughout both streams of actual editor input.
+  if(process.env.LULU_MEMORY_LOAD==='1'){
+    const loaded=await run(`(async()=>{
+      const post=async payload=>{
+        const result=await lulu.ai('memory',payload);
+        if(!result.ok||!result.value)throw Error(result.error||'no memory worker response');
+        return result.value;
+      };
+      const key='load-test';
+      const vectors=Array.from({length:2200},(_,n)=>{
+        const bytes=new Uint8Array(512).fill(134);
+        bytes[0]=n%256;bytes[1]=n>>8;
+        return {key,data:btoa(String.fromCharCode(...bytes))};
+      });
+      const base={updated:Date.now(),on:true,scope:'global',category:9};
+      for(let batch=0;batch<250;batch++){
+        const rows=Array.from({length:2200},(_,i)=>{
+          const n=batch*2200+i,id='row'+n;
+          return {...base,vec:vectors[i],id,source:'s'+Math.floor(n/11),turnId:'turn'+n,history:n%11!==0,text:'评审确认交付计划 item'+n};
+        });
+        await post({op:'update',rows,drop:[]});
+      }
+      const kb=await lulu.knowledge('save',{name:'Bench',sources:[${JSON.stringify(dir)}]});
+      if(!kb.ok)throw Error(kb.error);
+      window.running=true;
+      window.scans=0;
+      window.loadRun=(async()=>{
+        const vector=Array(512).fill(1/Math.sqrt(512));
+        while(window.running){
+          const result=await post({op:'search',key,vector,scope:{action:'ask',query:'上次确认交付计划',session:'other'}});
+          if(!result.matches?.length)throw Error('missing synthetic results');
+          window.scans++;
+        }
+        return window.scans;
+      })();
+      return true;
+    })()`);
+    assert.ok(loaded);
+    await until('window.scans>0');
+  }
   const count=16;
   for (const mode of ['preview','code']) {
     if (mode==='preview') {
@@ -77,6 +124,10 @@ async function test(){
     })()`);
     metrics[mode]=result;
     console.log(mode,result);
+  }
+  if(process.env.LULU_MEMORY_LOAD==='1'){
+    metrics.vectorScans=await run('window.running=false;window.loadRun');
+    assert.ok(metrics.vectorScans>=2);
   }
   await run('q("[data-action=save]").click()');
   await until('!q(".editor-tab.active .dirty")');

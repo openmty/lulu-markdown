@@ -2,13 +2,11 @@ import electron from 'electron';
 import { t } from '../shared/i18n.js';
 import { pathKey, searchFiles } from './search-files.js';
 
-const { ipcMain, dialog } = electron;
+const { dialog } = electron;
 
-export function registerSearchHandlers({ getWindow, getWorkspaces }) {
-  const isOwner = event => event.sender === getWindow()?.webContents;
+export function registerSearchHandlers({ getWindow, getWorkspaces, ipc }) {
   let folder, active;
-  ipcMain.handle('lulu:search-folder', async event => {
-    if (!isOwner(event)) return null;
+  ipc.handle('lulu:search-folder', async () => {
     const {canceled,filePaths} = await dialog.showOpenDialog(getWindow(), {
       properties:['openDirectory'], title:t('选择搜索目录'),
     });
@@ -16,11 +14,10 @@ export function registerSearchHandlers({ getWindow, getWorkspaces }) {
     folder = filePaths[0];
     return folder;
   });
-  ipcMain.on('lulu:search-cancel', event => {
-    if (isOwner(event)) active?.abort();
+  ipc.on('lulu:search-cancel', () => {
+    active?.abort();
   });
-  ipcMain.handle('lulu:search-run', async (event, params) => {
-    if (!isOwner(event)) return {ok:false};
+  ipc.handle('lulu:search-run', async (_event, params) => {
     active?.abort();
     const controller = new AbortController();
     active = controller;

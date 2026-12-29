@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.4.3](CHANGELOG.md) development preview** · Retrieve passages by meaning, compare rankings and verify answers against your notes. Local inference runs on the CPU. Downloads point to the latest published release.
+**[v0.4.4](CHANGELOG.md) development preview** · Keep writing preferences across chats, find earlier decisions and see which memories shaped a reply. Downloads point to the latest published release.
 
 ## Explore the editor
 
@@ -154,7 +154,7 @@ For a private deployment, choose **Settings → Network & privacy → Intranet**
 
 ### Development preview · AI assistant
 
-Run `dev-ai-0-4-3` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
+Run `dev-ai-0-4-4` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
 
 **Switch models** by clicking the model name at the bottom of the composer, then clicking the name again in the reasoning panel. You can also open the panel with `Ctrl+Shift+M` (`⌘⇧M` on macOS). Use the reset button to restore the model’s default reasoning effort.
 
@@ -176,8 +176,16 @@ The screenshot uses sample replies from a local test service. Your selected mode
 - **Link a chat and choose what to send.** Click + to start a chat linked to the active document by default. Use the composer to include a selection, the document or knowledge base results. No document text is attached by default. Use ⋯ by the chat title to change or remove the link or start a temporary chat.
 - **Save and find chats.** Choose encrypted local history on first send. Click the clock to search titles, paths, summaries and messages. In the chat manager, archive, restore or export selected chats to Markdown, PDF or DOCX. Branch from a reply to copy only the conversation up to that point.
 - **Choose what goes to the model.** Send up to 6 prior turns by default. Set 0–100 globally, per model or per chat. Zero omits prior turns and summaries. Compression runs locally by default. Optional AI summaries and titles use the current service and may cost extra.
-- **Manage memory.** Under **Settings → AI memory**, scope a preference to a chat, document, workspace or all files. Set an expiry and allowed models. Saving is manual by default. Temporary chats skip memory, history and backups.
-- **Move to a new computer.** Chat backups merge conversations, branches, alternative replies, memories, summaries, usage and saved attachments. Imported data requires approval before model use. Global settings include model overrides, context and memory options. Use Full migration to update paths. [Design and migration scope in Chinese](docs/conversations-0.4.2.md)
+- **Manage memory.** Say “Remember that I prefer brief answers” or type `/memory`. In **Settings → AI memory**, approve models, isolate workspaces and choose manual, suggested or automatic saving. Older chats require a separate review. Temporary chats skip memory, history and backups.
+- **Move to a new computer.** AI chat and memory backups merge conversations, branches, alternative replies, memories, summaries, usage and saved attachments. Imported data requires approval before model use. Global settings include model overrides, context and memory options. Use Full migration to update paths. [Design and migration scope in Chinese](docs/conversations-0.4.2.md)
+
+### Personalize your assistant
+
+Review project decisions and discussions, correct your profile, or learn a writing style from a sample. Choose a saved style in the chat menu under Memory settings.
+
+Indexing older chats and extracting memories with AI are separate options. Test recall to inspect sources and estimated tokens without calling the chat model. [Memory design](docs/memory-0.4.4.md) · [Feature audit and CPU results](docs/memory-0.4.4-audit.md) · [Reliability review and stress tests](docs/stability-0.4.4.md) (Chinese)
+
+![Memory center with saved preferences](.github/screenshots/en/memory.png)
 
 ## Run from source
 
@@ -200,10 +208,10 @@ Electron handles local files and React drives the UI. The visual editor renders 
 
 | Area | Entry points |
 | --- | --- |
-| Workspaces, tabs and settings | [React UI](src/renderer/app.js) · [Themes](src/renderer/preferences.js) · [Translations](src/shared/messages.js) |
+| Workspaces, tabs and settings | [React UI](src/renderer/app.js) · [Workspace tree](src/renderer/workspace-panel.js) · [Markdown preview](src/renderer/markdown-preview.js) · [Themes](src/renderer/preferences.js) · [Translations](src/shared/messages.js) |
 | Editing and mode switching | [CodeMirror](src/editor/markdown-code-editor.js) · [Visual editing](src/renderer/preview-editor.js) · [Selection mapping](src/renderer/selection.js) |
 | Diagrams, code and equations | [Visimer dialog](src/renderer/diagram-dialog.js) · [Mermaid colors](src/shared/mermaid.js) · [Syntax highlighting](src/editor/code-languages.js) · [KaTeX](src/shared/formulas.js) |
-| File access and export | [Electron bridge](src/preload/preload.cjs) · [Export flow](src/main/export.js) · [DOCX layout](src/main/word-export.js) · [Word equations](src/main/word-formulas.js) |
+| File access and export | [Electron bridge](src/preload/preload.cjs) · [Document storage](src/main/document-io.js) · [Export flow](src/main/export.js) · [DOCX layout](src/main/word-export.js) · [Word equations](src/main/word-formulas.js) |
 
 <details>
 <summary><strong>Build and run regression tests</strong></summary>
@@ -246,7 +254,7 @@ npm run dist:mac -- --x64     # Intel Mac only
 npm run dist:mac -- --arm64   # Apple Silicon Mac only
 ```
 
-Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-3` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-4` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
 
 </details>
 

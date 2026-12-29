@@ -130,9 +130,12 @@ export function createModelHost(getWindow,changed) {
     }
     hw=await hardware();await scan();
   }
-  const ready=()=>loading??=init();
-  async function save(){
-    await replaceFile(file,Buffer.from(JSON.stringify({root,index,cfg,servers,trusted})));
+  const ready=()=>loading??=init().catch(error=>{loading=undefined;throw error;});
+  async function persist(next,services){
+    await replaceFile(file,Buffer.from(JSON.stringify({root,index,cfg:next,servers:services,trusted})));
+    cfg=next;
+    servers=services;
+    clearQuery();
     await changed();
   }
   function config(){
@@ -155,10 +158,10 @@ export function createModelHost(getWindow,changed) {
     const cpu=process.cpuUsage(usage);
     return {...result,output:undefined,scores,elapsed:performance.now()-start,hostCpuMs:(cpu.user+cpu.system)/1000};
   }
-  function detach(key){
-    if(cfg.embedding===key)cfg.embedding='';
-    if(cfg.rerank===key){cfg.rerank='';cfg.rank=false;}
-    for(const [id,v] of Object.entries(cfg.overrides))if(v===key)cfg.overrides[id]='off';
+  function detach(key,target=cfg){
+    if(target.embedding===key)target.embedding='';
+    if(target.rerank===key){target.rerank='';target.rank=false;}
+    for(const [id,v] of Object.entries(target.overrides))if(v===key)target.overrides[id]='off';
   }
   async function add(source){
     const model=await install(root,source,async m=>{
@@ -218,8 +221,10 @@ export function createModelHost(getWindow,changed) {
     try{
       let added;
       if(action==='save'){
-        cfg=settings({...cfg,...input});
-        for(const key of cfg.hidden)detach(key);
+        const next=settings({...cfg,...input});
+        for(const key of next.hidden)detach(key,next);
+        await persist(next,servers);
+        return;
       }
       else if(action==='scan')await scan();
       else if(action==='release'){need(!active);kill();return;}
@@ -276,15 +281,28 @@ export function createModelHost(getWindow,changed) {
           await fs.mkdir(next,{recursive:true});await fs.access(next,2);index=next;
         }else added=await add(dir);
       }else throw Error();
-      await save();
+      await persist(cfg,servers);
       return added?.key;
     }finally{busy=false;}
   }
-  return {ready,config,handle,async run(data){
+  // Only identical, local, unscoped queries can share a CPU inference.
+  // Keep a digest and one short-lived result, never the question text.
+  let recent;
+  function clearQuery(){recent=undefined;}
+  return {ready,config,handle,clearQuery,async run(data){
     await ready();
     const spec=get(data.key);need(spec&&spec.fingerprint===data.fingerprint);
     if(!spec.provider)await fs.access(path.join(spec.folder,'model.onnx'));
-    return (await infer({...data,spec},data.background)).output;
+    const shared=data.queryOnly&&data.texts?.length===1&&!spec.provider&&!data.isolated&&spec.kind==='embedding';
+    if(!shared)return (await infer({...data,spec},data.background)).output;
+    const key=sha(JSON.stringify([spec.key,spec.fingerprint,spec.queryPrefix,spec.maxTokens,data.texts[0]]));
+    if(recent?.key===key&&performance.now()<recent.until)return recent.promise;
+    const promise=infer({...data,spec}).then(result=>result.output);
+    recent={key,until:performance.now()+3000,promise};
+    try{return await promise;}catch(error){
+      if(recent?.promise===promise)clearQuery();
+      throw error;
+    }
   },async snapshot(include){
     await ready();
     return {config:{...cfg,services:Object.values(servers).map(s=>s.spec)},packs:include?inventory.filter(m=>m.official):[]};
@@ -299,20 +317,20 @@ export function createModelHost(getWindow,changed) {
     }
     if(!data)return;
     const existing=cfg.overrides;
-    cfg=settings(data);servers={};
+    const nextConfig=settings(data),nextServers={};
     if(libraryIds){
       const overrides={...existing};
       for(const [prior,next] of Object.entries(libraryIds)){
-        if(Object.hasOwn(cfg.overrides,prior))overrides[next]=cfg.overrides[prior];
+        if(Object.hasOwn(nextConfig.overrides,prior))overrides[next]=nextConfig.overrides[prior];
       }
-      cfg.overrides=overrides;
+      nextConfig.overrides=overrides;
     }
     // A backup must never silently activate an external service.
-    for(const k of ['embedding','rerank'])if(cfg[k].startsWith('server-'))cfg[k]='';
-    if(!cfg.rerank)cfg.rank=false;
-    for(const [id,v] of Object.entries(cfg.overrides))if(v.startsWith('server-'))cfg.overrides[id]='off';
+    for(const k of ['embedding','rerank'])if(nextConfig[k].startsWith('server-'))nextConfig[k]='';
+    if(!nextConfig.rerank)nextConfig.rank=false;
+    for(const [id,v] of Object.entries(nextConfig.overrides))if(v.startsWith('server-'))nextConfig.overrides[id]='off';
     for(const spec of data.services||[])if(['embedding','rerank'].includes(spec?.kind)&&typeof spec.endpoint==='string'&&typeof spec.model==='string')
-      servers[spec.kind]={spec:{kind:spec.kind,model:spec.model,provider:spec.provider,endpoint:spec.endpoint,dimensions:spec.dimensions},approved:false};
-    await scan();await save();
+      nextServers[spec.kind]={spec:{kind:spec.kind,model:spec.model,provider:spec.provider,endpoint:spec.endpoint,dimensions:spec.dimensions},approved:false};
+    await scan();await persist(nextConfig,nextServers);
   },async folder(){await ready();return root;}};
 }

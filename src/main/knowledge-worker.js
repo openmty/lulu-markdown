@@ -28,7 +28,7 @@ async function drain() {
     const job={};
     jobs.set(id,job);
     const progress=data=>{
-      if (Date.now()-time<140 && data.done!==data.total) return;
+      if (jobs.get(id)!==job || (Date.now()-time<140 && data.done!==data.total)) return;
       time=Date.now();
       notify(id,data);
     };
@@ -36,7 +36,7 @@ async function drain() {
       notify(id,{scanning:true,total:0});
       await store.sync(id,{progress,rebuild,cancelled:()=>jobs.get(id)!==job});
       if (jobs.get(id)===job) {notify(id,null);semantic.schedule(id);}
-    } catch { notify(id,{error:true}); }
+    } catch { if (jobs.get(id)===job) notify(id,{error:true}); }
     if (jobs.get(id)===job) jobs.delete(id);
   }
   active=false;
@@ -65,7 +65,7 @@ function start(spec,rebuild=false) {
     };
     watcher.on('all',(event,file)=>{
       if (event.endsWith('Dir')||/\.(md|markdown|mdx|txt)$/i.test(file)) update();
-    }).on('error',()=>notify(id,{error:true}));
+    }).on('error',()=>{if (watchers.get(id)===watcher) notify(id,{error:true});});
     // Rescan after registration to cover changes during initial enumeration.
     watcher.once('ready',update);
   }

@@ -11,16 +11,28 @@ const missing = error => {
   return null;
 };
 
+export function decodeDocument(bytes) {
+  if (!isUtf8(bytes) || bytes.includes(0)) throw Error(t('仅支持打开 UTF-8 文本文件'));
+  return bytes.toString('utf8');
+}
+
 export async function readDocument(file) {
   const bytes = await fs.readFile(file);
-  if (!isUtf8(bytes) || bytes.includes(0)) throw Error(t('仅支持打开 UTF-8 文本文件'));
-  return {text:bytes.toString('utf8'), revision:revision(bytes)};
+  return {text:decodeDocument(bytes), revision:revision(bytes)};
+}
+
+// Resolve parent junctions for new files too. Never replace a dangling link.
+export async function documentTarget(file) {
+  const real=await fs.realpath(file).catch(missing);
+  if (real) return real;
+  if ((await fs.lstat(file).catch(missing))?.isSymbolicLink()) throw Error(t('请选择文件'));
+  return path.join(await fs.realpath(path.dirname(file)),path.basename(file));
 }
 
 // Stage a complete file beside the destination. Never truncate the original
 // while the new bytes are still being written. Follow existing symlinks.
 export async function replaceFile(file, bytes, expected) {
-  const target = (await fs.realpath(file).catch(missing)) ?? file;
+  const target = await documentTarget(file);
   const info = await fs.stat(target).catch(missing);
   if (info) {
     if (!info.isFile()) throw Error(t('请选择文件'));
@@ -42,6 +54,20 @@ export async function replaceFile(file, bytes, expected) {
       const current = disk === null ? null : revision(disk);
       if (expected !== current) return {ok:false, conflict:true, revision:current};
     }
+    if (expected === null) {
+      // The destination can appear between the revision check and publication.
+      try {
+        try { await fs.link(temp,target); }
+        catch (error) {
+          if (!['ENOSYS','ENOTSUP','EOPNOTSUPP','EPERM','EXDEV'].includes(error.code)) throw error;
+          await fs.copyFile(temp,target,constants.COPYFILE_EXCL);
+        }
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        return {ok:false,conflict:true,revision:revision(await fs.readFile(target))};
+      }
+      return {ok:true};
+    }
     await fs.rename(temp,target);
     published = true;
     return {ok:true};
@@ -51,18 +77,30 @@ export async function replaceFile(file, bytes, expected) {
 }
 
 // Serialize competing saves to the same path, including rapid keyboard saves.
-const writes = new Map();
+class WriteQueue {
+  #writes = new Map();
+
+  enqueue(file, task) {
+    const key = process.platform === 'win32' ? file.toLowerCase() : file;
+    const previous = this.#writes.get(key) ?? Promise.resolve();
+    const write = previous.catch(()=>{}).then(task).finally(() => {
+      if (this.#writes.get(key) === write) this.#writes.delete(key);
+    });
+    this.#writes.set(key,write);
+    return write;
+  }
+}
+
+// Preserve request order before async resolution and serialize aliases afterwards.
+const requests = new WriteQueue(), targets = new WriteQueue();
 export function writeDocument(file, text, expected) {
   const absolute = path.resolve(file);
-  const key = process.platform === 'win32' ? absolute.toLowerCase() : absolute;
-  const previous = writes.get(key) ?? Promise.resolve();
-  const write = previous.catch(()=>{}).then(async () => {
-    const bytes = Buffer.from(text,'utf8');
-    const result = await replaceFile(absolute, bytes, expected);
-    return result.ok ? {...result,revision:revision(bytes)} : result;
-  }).finally(() => {
-    if (writes.get(key) === write) writes.delete(key);
+  return requests.enqueue(absolute,async () => {
+    const target = await documentTarget(absolute);
+    return targets.enqueue(target,async () => {
+      const bytes = Buffer.from(text,'utf8');
+      const result = await replaceFile(target,bytes,expected);
+      return result.ok ? {...result,revision:revision(bytes)} : result;
+    });
   });
-  writes.set(key,write);
-  return write;
 }

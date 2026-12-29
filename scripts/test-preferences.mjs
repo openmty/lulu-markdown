@@ -9,7 +9,7 @@ import {messages} from '../src/shared/messages.js';
 import {settingTips} from '../src/renderer/setting-tips.js';
 import {locales} from '../src/shared/i18n.js';
 
-const {app, BrowserWindow, Menu} = electron;
+const {app, Menu} = electron;
 const project = fileURLToPath(new URL('../', import.meta.url));
 const {version} = JSON.parse(await fs.readFile(path.join(project,'package.json'),'utf8'));
 const output = path.join(project,'build-output');
@@ -38,30 +38,24 @@ async function runTest() {
   await app.whenReady();
   const packed = process.argv.includes('--packaged');
   let win, file;
+  const ready = new Promise(resolve => app.once('browser-window-created', (_,window) => {
+    win = window;
+    win.show = () => {};
+    win.webContents.setBackgroundThrottling(false);
+    win.webContents.once('did-finish-load',resolve);
+  }));
   if (packed) {
-    const resources = path.join(project,'release/win-unpacked/resources');
-    const src = path.join(resources,'app.asar/src');
-    win = new BrowserWindow({show:false,webPreferences:{preload:path.join(src,'preload/preload.cjs'),backgroundThrottling:false}});
-    const load = name => import(pathToFileURL(path.join(src,'main',name)).href);
-    const getWindow = () => win;
-    await (await load('workspaces.js')).registerWorkspaceHandlers({getWindow});
-    (await load('file-tree.js')).registerFileTreeHandlers({getWindow});
-    file = path.join(resources,'app/index.html');
-    await (await load('network.js')).registerNetwork({getWindow,renderer:file});
-    (await load('ai.js')).registerAI({getWindow, renderer:file});
-    (await load('history.js')).registerHistory({getWindow, renderer:file});
-    await win.loadFile(file);
+    const resources=path.resolve(process.env.LULU_TEST_RELEASE||path.join(project,'release'),'win-unpacked/resources');
+    process.env.LOCALAPPDATA=profile;
+    Object.defineProperty(app,'isPackaged',{value:true});
+    Object.defineProperty(process,'resourcesPath',{value:resources});
+    file=path.join(resources,'app/index.html');
+    await import(pathToFileURL(path.join(resources,'app.asar','src/main/index.js')));
   } else {
-    const ready = new Promise(resolve => app.once('browser-window-created', (_,window) => {
-      win = window;
-      win.show = () => {};
-      win.webContents.setBackgroundThrottling(false);
-      win.webContents.once('did-finish-load',resolve);
-    }));
     await import('../src/main/index.js');
-    await ready;
-    file = path.join(output,'renderer/index.html');
+    file=path.join(output,'renderer/index.html');
   }
+  await ready;
   win.setContentSize(1000,600);
   const run = code => win.webContents.executeJavaScript(code);
   const setup = () => run('window.q=s=>document.querySelector(s); window.all=s=>[...document.querySelectorAll(s)]; true');
@@ -126,10 +120,40 @@ async function runTest() {
   await until('!!q(".dirty")');
   await click('[data-action=settings]');
   await until('!!q(".settings-dialog:modal")');
+  // Every destination must keep the same frame, including the close button.
+  const checkFrame = async label => {
+    const frame=await run(`(() => {
+      const dialog=q('.settings-dialog'),nav=q('.settings-layout > nav'),content=q('.settings-content');
+      const rect=el=>{const {x,y,width,height}=el.getBoundingClientRect();return [x,y,width,height];};
+      const overflow=el=>[el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight];
+      return {bounds:rect(dialog),close:rect(q('.settings-layout > section > header > button')),
+        dialog:overflow(dialog),nav:overflow(nav),content:overflow(content)};
+    })()`);
+    assert.deepEqual(frame.dialog,[0,0],label+' dialog');
+    assert.deepEqual(frame.nav,[0,0],label+' sidebar');
+    assert.equal(frame.content[0],0,label+' horizontal overflow');
+    if(await run('!!q(".theme-list,.about-app")'))assert.equal(frame.content[1],0,label+' unnecessary vertical scrollbar');
+    return [frame.bounds,frame.close];
+  };
+  const pages=await run('all(".settings-layout > nav [data-page]:not([data-page=tour])").map(b=>b.dataset.page)');
+  const compact=win.getContentSize();
+  for(const [width,height] of [[1280,820],compact]){
+    win.setContentSize(width,height);
+    const [w,h]=win.getContentSize();
+    await until('Math.abs(innerWidth-'+w+')<=1 && Math.abs(innerHeight-'+h+')<=1');
+    const ref=await checkFrame('appearance '+width);
+    for(const page of [...pages.slice(1),'appearance']){
+      await click('[data-page='+page+']');
+      await until('!!q("[data-page='+page+'][aria-current]")');
+      assert.deepEqual(await checkFrame(page+' '+width),ref,page+' moved the settings frame');
+    }
+    console.log('Settings frame stable across '+pages.length+' pages',ref[0]);
+  }
   await shot('settings-en');
   const titles = {'zh-CN':'保存','zh-TW':'儲存',en:'Save',ja:'保存',ko:'저장'};
   for (const [id,title] of Object.entries(titles)) {
     await language(id);
+    await checkFrame('appearance '+id);
     await until('q("[data-action=save]").title==="'+title+'"');
     await helpTopics('语言与外观','界面语言','皮肤');
     await run('q(".locale-picker .setting-help").dispatchEvent(new MouseEvent("mouseover",{bubbles:true}))');
@@ -162,10 +186,10 @@ async function runTest() {
       await click('[data-page='+page+']');
       await until('!!q(".ai-settings")');
       if(page==='memory') {
-        await helpTopics('记忆模式','启用 AI 记忆','搜索记忆','筛选记忆');
+        await helpTopics('启用 AI 记忆','参考历史对话','自动记住有价值的信息');
         await click('[data-chat=add-memory]');
         await until('!!q(".memory-edit")');
-        await helpTopics('记忆内容','作用范围','有效期','分类','优先级','启用','优先携带','允许的模型（留空为全部）');
+        await helpTopics('记忆内容','有效期','设为重要记忆');
       }
       if(page==='ai') {
         for(const panel of ['chat','context','prompts','model']) {
@@ -202,7 +226,7 @@ async function runTest() {
     }
     await click('[data-page=backup]');
     await until('all(".backup-list button[data-backup]").length===12');
-    await helpTopics('全部迁移','全局配置','原文件与工作区','全部历史版本','聊天记录','知识库索引');
+    await helpTopics('全部迁移','全局配置','原文件与工作区','全部历史版本','AI 对话与记忆','知识库索引');
     assert.ok(await run('q(".settings-content").scrollWidth <= q(".settings-content").clientWidth + 1'),id);
     await click('[data-backup=settings-export]');
     await until('!!q(".backup-form")');
@@ -253,6 +277,11 @@ async function runTest() {
     assert.equal(await run('getComputedStyle(q(".tab-strip")).scrollbarColor'), 'auto', id);
     if (['dark','eye','light'].includes(id)) await shot('settings-'+id);
     if (id==='eye') {
+      const appearance=await checkFrame('eye appearance');
+      await click('[data-page=retrieval]');
+      await until('!!q(".lm-content")');
+      assert.deepEqual(await checkFrame('eye retrieval'),appearance);
+      await shot('settings-retrieval-eye');
       await click('[data-page=ai]');
       await click('[data-chat=config-prompts]');
       await shot('ai-prompts-eye');

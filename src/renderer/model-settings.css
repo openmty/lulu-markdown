@@ -1,0 +1,57 @@
+.settings-dialog:has(:is([data-page=models],[data-page=retrieval])[aria-current]){width:min(960px,92vw);height:min(720px,90vh)}
+.settings-layout>nav button{flex-shrink:0}
+.lm{display:flex;flex-direction:column;gap:14px;min-width:0;line-height:1.55;font-size:13px;overflow-wrap:anywhere}
+.lm-row,.lm-tabs,.lm-select,.lm-card b,.lm-card summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lm-tabs{padding:4px;border-radius:10px;gap:4px;background:var(--panel-alt);border:1px solid var(--border)}
+.lm-tabs button{flex:1;padding:8px 10px;border:0;border-radius:7px;background:none;color:var(--text-muted);cursor:pointer;font:inherit}
+.lm-tabs button[aria-pressed=true]{background:var(--panel);color:var(--accent);box-shadow:0 1px 4px #18283518;font-weight:600}
+.lm-card{padding:16px 18px;border:1px solid var(--border);border-radius:13px;background:color-mix(in srgb,var(--panel-alt) 28%,var(--panel));min-width:0}
+.lm-card>b,.lm-card .lm-row>b{font-size:14px}
+.lm-card b svg,.lm-card summary,.lm-detail summary{color:var(--accent)}
+.lm-card summary,.lm-detail summary{cursor:pointer}
+.lm-card>summary:after{content:"›";font-size:18px;margin-left:auto}
+.lm-card[open]>summary:after{transform:rotate(90deg)}
+.lm-card p,.lm small,.lm-detail{color:var(--text-muted);font-size:12px;display:block;margin:6px 0}
+.lm-card p{margin:6px 0 14px}
+.lm .btn{font-size:12px;min-height:30px}
+.lm .lm-select,.lm-card .lm-row{justify-content:space-between;margin:9px 0}
+.lm-card>.lm-row:first-child{margin-top:0}
+.lm .lm-select{margin:8px 0 12px}
+.lm :is(input:not([hidden]),select,textarea){background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px 9px;min-width:0;max-width:100%;font:inherit;box-sizing:border-box}
+.lm textarea,.lm-card input:not([type=number],[hidden]){display:block;width:100%;margin:8px 0}
+.lm-card input[type=number]{width:80px}
+.lm-row>select,.lm-card .lm-row>input{flex:1}
+.lm-select select{max-width:min(280px,60%);min-width:128px}
+.lm-tag{border-radius:18px;padding:3px 10px;background:var(--panel-alt)}
+.lm-tag.active,.lm-result{background:var(--accent-soft);color:var(--accent)}
+.lm-result{border-radius:8px;padding:12px;margin-top:12px}
+.lm-entry{padding-top:12px;border-top:1px solid var(--border);margin-top:12px}
+.lm progress{width:100%;height:6px;accent-color:var(--accent)}
+.lm small[role=alert]{color:var(--error)}
+.lm small[role=status]:not(:empty){color:var(--accent);position:sticky;bottom:0;background:var(--panel);padding:6px}
+.lm small[role=status]:empty{display:none}
+@media(max-width:800px){.settings-layout{grid-template-columns:168px minmax(0,1fr)}.lm-select select{max-width:100%}}
+.lm-content{display:flex;flex-direction:column;min-width:0;border:0;padding:0;margin:0;gap:12px}
+.lm-link{border:0;color:var(--accent);background:none;font:inherit;cursor:pointer;padding:4px 6px;border-radius:6px}
+.lm-link:hover{background:var(--accent-soft)}
+.lm-card .lm-rule{border-top:1px solid var(--border);padding-top:12px;margin:14px 0 0}
+.lm-defaults .kb-model-line{margin:7px 0 2px}
+.lm-defaults .kb-model-line small{margin:0}
+.lm-defaults .kb-segments button{border:0;padding:6px;font:inherit;cursor:pointer;color:inherit;background:transparent;border-radius:6px}
+.lm-defaults .kb-segments button:disabled{opacity:.55;cursor:default}
+.lm-defaults .kb-segments button[aria-pressed=true]{opacity:1}
+.lm-switch {width:34px;height:20px;border:none;border-radius:12px;background:var(--text-muted);display:flex;padding:3px;cursor:pointer}
+.lm-switch i {height:14px;width:14px;border-radius:50%;background:white}
+.lm-switch[aria-checked=true]{background:var(--accent)}
+.lm-switch[aria-checked=true] i{margin-left:auto}
+.lm-switch:disabled{opacity:.38;cursor:default}
+.lm-card .lm-select select{max-width:min(280px,100%);min-width:0;text-overflow:ellipsis}
+.lm .lm-select .setting-caption{flex:1;min-width:112px}
+.lm-plans{display:flex;flex-wrap:wrap;gap:5px;font-size:12px}
+.lm-plans span{padding:3px 8px;border-radius:7px;background:var(--accent-soft);color:var(--accent)}
+.lm-detail[data-warn=true] summary{color:var(--warning)}
+.lm .lm-row>.btn{flex-shrink:0;max-width:100%}
+.lm .lm-row>select{min-width:min(170px,100%)}
+.lm .lm-card .lm-tag.active{color:var(--accent)}
+.lm .lm-card input[type=number]{margin-left:6px}
+.lm .lm-card .lm-entry code{overflow-wrap:anywhere;white-space:normal}

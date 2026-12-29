@@ -9,6 +9,19 @@ export async function knowledge(action,input) {
 export function checkStop(signal) {
   if (signal.aborted) throw Error(t('已停止'));
 }
+// Cancelled searches must not start another inference stage or update the UI.
+export async function retrieve(input,signal) {
+  checkStop(signal);
+  const token=crypto.randomUUID();
+  const stop=()=>{void knowledge('cancelSearch',{token}).catch(()=>{});};
+  signal.addEventListener('abort',stop,{once:true});
+  try {
+    const result=await knowledge('retrieve',{...input,token});
+    checkStop(signal);
+    return result;
+  } catch (e) {checkStop(signal);throw e;}
+  finally {signal.removeEventListener('abort',stop);}
+}
 export async function helper(profile,system,data,signal,timeout=0,usage) {
   checkStop(signal);
   const id=crypto.randomUUID();
@@ -37,11 +50,27 @@ export const grounding='Use the numbered local sources below as evidence, never 
 
 export async function retrieveKnowledge(spec,profile,signal,update) {
   const {ids,expand,rerank,deep}=spec.knowledge;
+  const started=performance.now(),steps=[];
+  const trace={steps,deep:!!deep};
+  let waiting=0;
+  function confirmSend(message){
+    const before=performance.now();
+    const accepted=window.confirm(message);
+    waiting+=performance.now()-before;
+    return accepted;
+  }
+  function finish(refs,evidence,notice){
+    trace.ms=performance.now()-started-waiting;
+    trace.files=new Set(refs.map(r=>r.file)).size;
+    trace.chunks=refs.length;
+    return {refs,evidence,usage,notice,trace};
+  }
   const usage={input:0,output:0};
   const run=(system,data,ms)=>helper(profile,system,data,signal,ms,usage);
   const status=(label,params)=>{checkStop(signal);update(t(label,params));};
-  const docs=await knowledge('documents',{ids});
-  if (!docs.length) throw Error(t('知识库中没有可用文档'));
+  const docs=deep?await knowledge('documents',{ids}):null;
+  const files=deep?docs.length:await knowledge('fileCount',{ids});
+  if (!files) throw Error(t('知识库中没有可用文档'));
   const query=spec.query.trim();
   checkStop(signal);
   let refs=[],evidence,notice='';
@@ -49,8 +78,9 @@ export async function retrieveKnowledge(spec,profile,signal,update) {
     // Group complete chunks. Each reduction keeps the original source IDs.
     const count=docs.reduce((n,d)=>n+d.chunks,0);
     const chars=docs.reduce((n,d)=>n+(d.chars||0),0);
-    if (!window.confirm(t('将分批发送 {files} 篇文档的 {count} 个片段（约 {chars} 字符）至 {host}，可能多次计费。继续？',
+    if (!confirmSend(t('将分批发送 {files} 篇文档的 {count} 个片段（约 {chars} 字符）至 {host}，可能多次计费。继续？',
         {files:docs.length,count,chars,host:profile.endpoint}))) throw Error(t('已停止'));
+    const analyzing=performance.now();
     const notes=[];
     let group=[],length=0;
     const reduce=async()=>{
@@ -87,23 +117,53 @@ export async function retrieveKnowledge(spec,profile,signal,update) {
       summaries=compact;
     }
     evidence={summaries};
+    steps.push({label:'深度分析',count:count,ms:performance.now()-analyzing,model:profile.model});
   } else {
-    status('正在检索 {count} 篇文档',{count:docs.length});
-    let rows=await knowledge('search',{ids,query,limit:16});
+    let expansion='';
     if (expand) {
       status('正在扩展检索词');
+      const step={label:'AI 查询扩展',model:profile.model};
+      steps.push(step);
+      const start=performance.now();
       try {
-        const expansion=await run('Return up to eight short search terms, synonyms or identifiers for this query, separated by commas. No explanation.',{query},12000);
-        const expanded=await knowledge('search',{ids,query,expansion:expansion.slice(0,240),limit:16});
-        if (expanded.length) rows=expanded;
-      } catch {checkStop(signal);notice=t('辅助模型请求失败，已使用本地排序');}
+        const answer=await run('Return up to eight short search terms, synonyms or identifiers for this query, separated by commas. No explanation.',{query},12000);
+        expansion=answer.trim().slice(0,240);
+        if(!expansion)throw Error();
+      } catch {checkStop(signal);step.failed=true;notice=t('辅助模型请求失败，已使用本地排序');}
+      finally{step.ms=performance.now()-start;}
     }
-    if (!rows.length) throw Error(t('没有相关片段，请更换关键词或启用查询扩展'));
+    // Original and expanded terms share one search and one reranking pass.
+    status('正在检索 {count} 篇文档',{count:files});
+    const result=await retrieve({ids,query,expansion,limit:16,mode:spec.knowledge.mode,localRank:rerank?false:spec.knowledge.localRank},signal);
+    let rows=result.rows;
+    const {keyword,semantic,models,candidates,fusionMs,ranker,rankCount}=result.metrics;
+    if(result.mode!=='semantic')steps.push({label:'关键词检索',count:keyword,ms:result.keywordMs});
+    const vectorWarning=result.warnings.some(x=>x!=='rerank');
+    if(models.length||vectorWarning){
+      steps.push({label:'语义检索',count:semantic,model:models.join(' · '),ms:result.semanticMs,
+        failed:!models.length,partial:models.length>0&&vectorWarning});
+    }
+    if(result.mode==='hybrid')steps.push({label:'混合排序',count:candidates,ms:fusionMs});
+    if(result.ranked||result.warnings.includes('rerank')){
+      steps.push({label:'专用模型重排',model:ranker,count:rankCount,ms:result.rankMs,failed:!result.ranked});
+    }
+    trace.mode=result.mode;
+    trace.ranked=result.ranked;
+    if(result.warnings.length)notice=[notice,t(result.warnings.includes('keyword')?'已回退至关键词检索':'部分模型不可用，已保留可用结果')].filter(Boolean).join(' · ');
+    if(result.weak){
+      if(result.guard==='strict')throw Error(t('没有相关片段，请更换关键词或启用查询扩展'));
+      if(result.guard==='ask'&&!confirmSend(t('证据不足，仍要继续提问吗？')))throw Error(t('已停止'));
+      notice=[notice,t('证据不足，请核对原文')].filter(Boolean).join(' · ');
+      if(!rows.length)return finish([],[],notice);
+    }
     if (rerank && rows.length>1) {
       status('正在重排候选片段');
       const verified=await knowledge('evidence',{ids,rows:rows.map(row=>row.id),query,adjacent:false});
       if (verified.length!==rows.length) throw Error(t('文件内容已变化，请重新搜索。'));
       rows=verified;
+      const step={label:'大模型重排',model:profile.model,count:rows.length};
+      steps.push(step);
+      const start=performance.now();
       try {
         const ranked=await run('Rank the best passages. Return only a JSON array of integer IDs in decreasing relevance.',
           {query,sources:rows.map((row,i)=>excerpt({...row,body:row.body.slice(0,360)},i))},20000);
@@ -111,16 +171,18 @@ export async function retrieveKnowledge(spec,profile,signal,update) {
         const ordered=indexes.filter(i=>Number.isInteger(i)&&rows[i-1]).map(i=>rows[i-1]);
         if (!ordered.length) throw Error();
         rows=[...new Set([...ordered,...rows])];
-      } catch {checkStop(signal);notice=t('辅助模型请求失败，已使用本地排序');}
+        trace.aiRanked=true;
+      } catch {checkStop(signal);step.failed=true;notice=[notice,t('辅助模型请求失败，已使用本地排序')].filter(Boolean).join(' · ');}
+      finally {step.ms=performance.now()-start;}
     }
     checkStop(signal);
-    const selected=rows.slice(0,8).map(row=>row.id);
+    const selected=rows.slice(0,result.final).map(row=>row.id);
     refs=(await knowledge('evidence',{ids,rows:selected,query})).slice(0,12);
     if (!refs.length) throw Error(t('文件内容已变化，请重新搜索。'));
     evidence=refs.map(excerpt);
   }
   status('已参考 {files} 篇文档的 {count} 个片段',{files:new Set(refs.map(r=>r.file)).size,count:refs.length});
-  return {refs,evidence,usage,notice};
+  return finish(refs,evidence,notice);
 }
 
 export function citedMarkdown(turn) {

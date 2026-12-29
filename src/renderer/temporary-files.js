@@ -139,6 +139,7 @@ export function useTemporaryFiles({openFile, show, prepare, locateFolders, block
   useEffect(() => {
     const unsubscribe = api.onOpenFiles(receive);
     function external(event) {
+      if(event.target?.closest?.('.settings-dialog .lm'))return false;
       const types = event.dataTransfer?.types;
       return types?.includes('Files') && !types.includes('application/x-lulu-file');
     }

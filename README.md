@@ -20,7 +20,7 @@
   <img src=".github/screenshots/zh-CN/editor-light.png" width="100%" alt="Lulu MD 左侧列出两个单独打开的文件和两个工作区，右侧显示短链接缓存流程图与带行号的 TypeScript 代码">
 </picture>
 
-**[v0.4.2](CHANGELOG.md) 开发预览** · 搜索之前讨论过的段落，从某一轮分支继续写。发送前查看模型将收到的上下文，自行决定哪些偏好值得记住。正式下载以发布页为准。
+**[v0.4.3](CHANGELOG.md) 开发预览** · 输入「找回改动前的文章」，也能找到「恢复历史版本」。用 CPU 在本地检索，比较不同排序方式，再回到原文核对。正式下载以发布页为准。
 
 ## 从查找资料到导出文档
 
@@ -125,17 +125,36 @@ D -->|未找到| F(返回 404)
 
 ### 开发版预览 · 在自己的资料里查答案
 
+在 **设置 → 本地模型** 导入可信 ZIP 或解压目录，选择向量模型。中文资料建议先试 BGE，再到 **设置 → 知识库 → 检索测试** 对比同一问题的检索结果。重排序默认关闭。模型包独立于安装程序分发，公开下载以[模型库 Releases](https://github.com/openmty/lulu-markdown-models/releases) 为准。没有模型也可以全文搜索。
+
+![本地模型管理](.github/screenshots/zh-CN/models.png)
+
+[检索设计与验证](docs/retrieval-0.4.3.md) · [模型清单及离线安装](https://github.com/openmty/lulu-markdown-models)
+
 1. 点击顶部「知识库」新建一个库，选中工作区、目录或文件，点「保存并索引」。也可以从左侧文件树的 **⋯ → 添加到知识库** 开始。
 2. 按 `Ctrl+F` 选择「知识搜索」，试着输入 `Redis`。点击匹配片段会打开来源并选中对应文字。索引读取已保存的文件，无需联网或配置模型。
 3. 配置聊天模型后，点击「知识问答」询问“缓存失效时服务应该怎么做？”。可勾选多个库，点击回答中的 `[1]` 回到具体章节。普通问答发送相关片段，深度分析经确认后会分批发送所选库的全部索引内容。
 
+在 AI 助手中选择 **引用知识库**，点库名搜索和多选。点 **关键词检索** 或 **混合检索** 等当前方式，可以调整本次提问或当前会话的设置。专用重排和大模型重排二选一，也可以关闭。AI 查询扩展和大模型重排会额外调用聊天模型。展开回答上方的 **已完成知识库检索**，就能看到各阶段使用的模型、候选片段数、耗时和降级提示。
+
 <a href=".github/screenshots/zh-CN/knowledge.png"><img src=".github/screenshots/zh-CN/knowledge.png" alt="在 Atlas 工程知识库中搜索 Redis，按章节预览命中片段和原文行号" width="100%"></a>
+
+点知识搜索框下方的检索方式，可临时切换检索和重排。展开匹配片段数可以查看模型、耗时和排名。选择专用重排模型后，可在 **设置 → 知识库** 开启默认重排。检索测试只比较已就绪的方案。
+
+<details>
+<summary>查看 AI 助手的检索设置</summary>
+
+![知识问答的检索设置，使用本地 CPU 运行 BGE 和 mMARCO](.github/screenshots/zh-CN/retrieval.png)
+
+![知识库的默认检索方式、专用模型重排和单库索引状态](.github/screenshots/zh-CN/retrieval-settings.png)
+
+</details>
 
 **内网部署**可在「设置 → 网络与隐私」选择「内网」并填写允许的服务地址。「离线」仅允许本机服务。索引保存在本机，未单独加密。无需安装 Embedding、Reranker 或向量数据库。查看[索引范围、数据去向和常见问题](docs/knowledge-0.4.0.md)。
 
 ### 开发版预览 · AI 助手
 
-运行 `dev-ai-0-4-2` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
+运行 `dev-ai-0-4-3` 分支源码，在「设置 → AI 助手」选择 Ollama 或 OpenAI 兼容接口，填写服务地址、模型和可选密钥。AI 和自动补全默认关闭。
 
 点击输入栏底部的模型名，或按 `Ctrl+Shift+M`（macOS 用 `⌘⇧M`）打开推理强度面板。再点面板里的模型名即可**切换模型**。需要恢复模型自身的推理设置时，点右上角的重置按钮。
 
@@ -229,7 +248,7 @@ npm run dist:mac -- --x64     # 仅 Intel Mac
 npm run dist:mac -- --arm64   # 仅 Apple Silicon Mac
 ```
 
-升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。在 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) 手动选择 `dev-ai-0-4-2` 可并行构建四个平台的测试包。开发分支只产出构建文件，只有 `main` 可选择创建发布草稿。详见[发布指南](.github/RELEASE.zh-CN.md)。
+升级版本时请按[版本升级清单](addVersion.md)同步更新手册、中英文 README 和 [CHANGELOG.md](CHANGELOG.md)。在 [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) 手动选择 `dev-ai-0-4-3` 可并行构建四个平台的测试包。开发分支只产出构建文件，只有 `main` 可选择创建发布草稿。详见[发布指南](.github/RELEASE.zh-CN.md)。
 
 </details>
 

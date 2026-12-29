@@ -85,5 +85,5 @@ export function restoreKnowledge(db,reader,files) {
   }
   const member=db.prepare('INSERT INTO kb.members(library,file) VALUES(?,?)');
   for(const [id,file] of memberships)member.run(id,file);
-  return {ids,libraries:ids.length,indexed:count,detached:[...targets.values()].filter(t=>t.detached).length};
+  return {ids,libraryIds:Object.fromEntries([...targets].map(([old,{id}])=>[old,id])),libraries:ids.length,indexed:count,detached:[...targets.values()].filter(t=>t.detached).length};
 }

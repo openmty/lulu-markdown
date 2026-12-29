@@ -1,7 +1,7 @@
 {
   "name": "lulu-markdown-editor",
   "productName": "Lulu MD",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "description": "Lulu MD - a fast, stable desktop Markdown/MDX editor built on Electron + React + the TinaCMS Markdown editor component.",
   "author": "lulu",
@@ -32,7 +32,7 @@
     "test:document-safety": "npm run build:app && electron scripts/test-document-safety.mjs",
     "test:workspace": "npm run build:app && electron scripts/test-workspace.mjs",
     "test:performance": "npm run build:app && electron scripts/test-performance.mjs",
-    "test:core": "node --test scripts/test-core.mjs scripts/test-knowledge-core.mjs scripts/test-history-core.mjs scripts/test-conversations.mjs",
+    "test:core": "node --test scripts/test-core.mjs scripts/test-knowledge-core.mjs scripts/test-history-core.mjs scripts/test-conversations.mjs scripts/test-retrieval.mjs",
     "test:history": "npm run build:app && electron scripts/test-history.mjs",
     "test:backup": "npm run build:app && node scripts/test-backup.mjs",
     "test:preferences": "npm run build:app && electron scripts/test-preferences.mjs",
@@ -47,6 +47,7 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@huggingface/tokenizers": "0.3.0",
     "@lezer/highlight": "^1.2.5",
     "chokidar": "^4.0.3",
     "codemirror": "^6.0.2",
@@ -85,6 +86,8 @@
     "@visimer/react": "^1.2.1",
     "electron": "45.1.0",
     "electron-builder": "^26.0.12",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "onnxruntime-node": "1.31.1",
+    "ort-mac-intel": "npm:onnxruntime-node@1.20.1"
   }
 }

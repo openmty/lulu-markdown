@@ -1,9 +1,11 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {BookOpen,Check,ChevronRight,FileText,FolderPlus,LibraryBig,Pause,Pencil,Play,Plus,RefreshCw,Search,Sparkles,Trash2,X} from 'lucide-react';
+import {BookOpen,Check,ChevronRight,FileText,FolderPlus,LibraryBig,Pause,Pencil,Play,Plus,RefreshCw,Search,Settings2,Sparkles,Trash2,X} from 'lucide-react';
 import {t} from '../shared/i18n.js';
 import {Caption} from './setting-help.js';
-import {knowledge,helper,checkStop} from './knowledge-rag.js';
+import {knowledge,retrieve,helper,checkStop} from './knowledge-rag.js';
 import './knowledge.css';
+import {Details} from './model-settings.js';
+import {SearchControls,summarize} from './retrieval-controls.js';
 
 const basename=path=>path.split(/[\\/]/).pop()||path;
 function relativeName(file,items) {
@@ -61,7 +63,7 @@ export function NetworkSettings() {
         onChange={()=>update({mode:id})}/><span><Caption name={label}/><small>{t(help)}</small></span></label>)}
     {value.mode==='intranet'&&<label><Caption name="允许的服务地址"/><textarea rows={4} value={value.origins}
       placeholder={'https://ai.example.local\nhttp://192.168.1.10:8080'} onChange={e=>update({origins:e.target.value})}/></label>}
-    <small>{t('保存后对新请求生效。知识索引保存在本机，发送问答时所选片段会传给当前模型。')}</small>
+    <small>{t('索引保存在本机。使用兼容服务时，问题或文档片段会发送给所选检索服务。知识问答还会发送所选片段给聊天模型。')}</small>
     <div className="kb-row"><button className="btn primary" data-kb="network-save" onClick={save}>{t('保存')}</button>
       <span role="status">{status}</span></div>
   </div>;
@@ -105,27 +107,35 @@ function LibraryForm({draft,change,items,workspaces,save,close,report,source}) {
 
 function State({item}) {
   const p=item.progress;
-  const text=item.paused?t('已暂停'):p?.error?t('索引异常'):p?.queued?t('等待索引'):p?.scanning?t('正在扫描'):
-    p?t('正在索引')+' '+p.done+'/'+p.total:item.failures.length?t('部分文件索引失败'):t('已就绪');
-  return <small className="kb-state"><i data-state={item.paused?'paused':p?.error||item.failures.length?'warn':p?'busy':'ready'}/>{text}
+  const failed=item.vector?.failed&&!p;
+  const text=item.paused?t('已暂停'):p?.error||failed?t('索引异常'):p?.queued?t('等待索引'):p?.scanning?t('正在扫描'):
+    p?(p.semantic?t('语义'):t('正在索引'))+' '+p.done+'/'+p.total:item.failures.length?t('部分文件索引失败'):t(item.retrieval?.ready?'语义索引就绪':'关键词检索');
+  return <small className="kb-state"><i data-state={item.paused?'paused':p?.error||failed||item.failures.length?'warn':p?'busy':'ready'}/>{text}
     {p?.total>0&&!p.scanning&&<progress max={p.total} value={p.done}/>}</small>;
 }
 
-export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile}) {
+export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile,configure}) {
+  const [options,change]=useState({}),[result,setResult]=useState(null);
+  const [ime,composing]=useState(false),[enter,submit]=useState(0),immediate=useRef(false);
   const dialog=useRef(),job=useRef(),request=useRef(0);
   const {items,refresh,error}=useLibraries(true);
   const [active,setActive]=useState(initial.id);
   const item=items.find(x=>x.id===active)||items[0];
-  const [draft,setDraft]=useState(initial.source?{...empty(),name:basename(initial.source),sources:[initial.source]}:null);
+  const [draft,setDraft]=useState(initial.source?{...empty(),name:basename(initial.source),sources:[initial.source]}:initial.create?empty():null);
   const [source,setSource]=useState(initial.source);
   const [query,setQuery]=useState(initial.query||'');
   const [all,setAll]=useState(!!initial.query);
   const [docs,setDocs]=useState([]),[hits,setHits]=useState([]),[detail,setDetail]=useState(null);
   const [problem,report]=useState(''),[pending,setPending]=useState(false),[status,setStatus]=useState('');
   const [summaryVersion,setSummaryVersion]=useState(0);
+  const [shown,setShown]=useState(100);
+  const [scores,showScores]=useState(false);
   const multiple=all&&items.length>1;
-  const ids=all?items.map(i=>i.id):item?[item.id]:[];
-  const version=items.filter(i=>ids.includes(i.id)).map(i=>i.id+':'+i.updated+':'+i.files).join('|');
+  const selected=all?items:item?[item]:[];
+  const ids=selected.map(i=>i.id);
+  const state=summarize(selected,options);
+  const version=JSON.stringify(selected.map(i=>[i.id,i.updated,i.files,i.chunks]));
+  const config=JSON.stringify(selected.map(i=>[i.retrieval,i.vector?.ready,i.vector?.failed]));
   useLayoutEffect(()=>{
     const el=dialog.current;
     el.showModal();
@@ -135,9 +145,9 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
   // index changes, not on each keystroke in the query input.
   useEffect(()=>{
     let active=true;
-    setDocs([]);
+    setDocs([]);setShown(100);
     if (!draft) setSource(null);
-    if (ids.length&&!draft) knowledge('documents',{ids}).then(value=>{
+    if (ids.length&&!draft) knowledge('documents',{ids,compact:true}).then(value=>{
       if (active) setDocs(value);
     }).catch(e=>{if (active) report(e.message);});
     return ()=>{active=false;};
@@ -145,23 +155,27 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
   useEffect(()=>{
     const n=++request.current;
     setDetail(null);
-    if (!ids.length||draft||!query.trim()) {setHits([]);setPending(false);return;}
+    showScores(false);setResult(null);
+    if (ime||!ids.length||draft||!query.trim()) {setHits([]);setPending(false);return;}
     setPending(true);
+    report('');
     setHits([]);
+    const controller=new AbortController();
     const timer=setTimeout(async()=>{
       try {
-        const results=await knowledge('search',{ids,query,limit:80});
-        if (request.current===n) setHits(results);
+        const results=await retrieve({ids,query,limit:80,...options},controller.signal);
+        if (request.current===n) {setHits(results.rows);setResult(results);}
       } catch(e){if(request.current===n)report(e.message);}
       finally{if(request.current===n)setPending(false);}
-    },180);
-    return ()=>{clearTimeout(timer);request.current++;};
-  },[version,query,!!draft,summaryVersion]);
+    },immediate.current?0:300);
+    immediate.current=false;
+    return ()=>{clearTimeout(timer);request.current++;controller.abort();};
+  },[version,config,query,!!draft,summaryVersion,options,ime,enter]);
   async function perform(action,input) {
     report('');
     try {
       const value=await knowledge(action,input);
-      if (action==='save') {setDraft(null);setActive(value);setAll(false);setQuery('');}
+      if (action==='save') {if(!input.id)initial.onCreate?.(value);setDraft(null);setActive(value);setAll(false);setQuery('');}
       if (action==='remove') {setActive(null);setQuery('');}
       await refresh();
     } catch(e){report(e.message);}
@@ -186,7 +200,7 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
     } catch(e){report(e.message);}
     finally {
       if (job.current===controller) {
-        setDocs(await knowledge('documents',{ids}).catch(()=>[]));
+        setDocs(await knowledge('documents',{ids,compact:true}).catch(()=>[]));
         setSummaryVersion(n=>n+1);
         job.current=null;setStatus('');
       }
@@ -208,10 +222,11 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
       <aside>
         <header><LibraryBig size={18}/><strong>{t('知识库')}</strong>
           {action('create','新建知识库',<Plus size={17}/>,create)}</header>
-        <nav>{items.map(lib=><button key={lib.id} disabled={!!status} data-kb="library" aria-pressed={item===lib&&!draft}
-          onClick={()=>{setActive(lib.id);setDraft(null);setQuery('');setAll(false);report('');}}>
+        <nav>{items.map(lib=><button key={lib.id} disabled={!!status} data-kb="library" aria-pressed={(multiple||item===lib)&&!draft}
+          onClick={()=>{setActive(lib.id);setDraft(null);setAll(false);report('');}}>
           <b>{lib.name}</b><small>{t('{count} 篇文档',{count:lib.files})}</small><State item={lib}/></button>)}</nav>
-        <small className="kb-local">{t('本地索引 · 无需向量模型')}</small>
+        <button className="kb-local" data-kb="preferences" disabled={!!status} onClick={()=>configure('retrieval')}>
+          <Settings2 size={15}/>{t('全局检索设置')}</button>
       </aside>
       <section>
         <header><strong>{t(draft?'知识来源':'知识搜索')}</strong>
@@ -224,6 +239,7 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
             <button className="btn primary" data-kb="start" onClick={create}><Plus size={15}/>{t('新建知识库')}</button></div>:
           <>
             <div className="kb-tools">
+              {multiple?<div className="kb-row"><h3>{t('全部知识库')}</h3><small>{t('已选择 {count} 个知识库',{count:items.length})}</small></div>:<>
               <div className="kb-row"><h3 title={item.name}>{item.name}</h3>
                 {action('edit','编辑知识库',<Pencil size={15}/>,()=>setDraft(item.detached?{...item,sources:[]}:item))}
                 {!item.detached&&action('sync','立即同步',<RefreshCw size={15}/>,()=>current('sync'))}
@@ -250,22 +266,38 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
               </details>
               {!!item.failures.length&&<details className="kb-fail"><summary>{t('部分文件索引失败')}</summary>
                 {item.failures.map((path,i)=><small key={i}>{path}</small>)}</details>}
+              </>}
+              {state.percent!=null&&<div className="kb-index-progress" role="status">
+                <progress max={100} value={state.percent}/>{t('索引构建中')} {state.percent}%
+                {item.progress?.semantic&&!multiple&&<small>{item.progress.file}{item.progress.eta?' · ≈'+item.progress.eta+' s':''}</small>}
+              </div>}
+              {(state.degraded||state.rank==='dedicated'&&!state.ranker)&&<small role="status">
+                {t(state.degraded?(state.available?'部分模型不可用，已保留可用结果':'已回退至关键词检索'):'专用重排模型不可用')}
+              </small>}
               <div className="kb-row kb-search">
                 <Search size={16}/><input autoFocus data-kb="query" value={query} disabled={!!status} maxLength={512}
+                  onCompositionStart={()=>composing(true)} onCompositionEnd={()=>composing(false)}
+                  onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){immediate.current=true;submit(x=>x+1);}}}
                   placeholder={t('搜索标题、正文或代码…')} onChange={e=>setQuery(e.target.value)}/>
-                <label><input type="checkbox" data-kb="all" checked={all} disabled={!!status}
-                  onChange={e=>setAll(e.target.checked)}/>{t('全部知识库')}</label>
+                {items.length>1&&<label><input type="checkbox" data-kb="all" checked={all} disabled={!!status}
+                  onChange={e=>setAll(e.target.checked)}/>{t('全部知识库')}</label>}
               </div>
-              <div className="kb-row"><small>{pending?t('正在搜索…'):query.trim()?t('前 {count} 个匹配片段',{count:hits.length}):t('{count} 篇文档',{count:docs.length})}</small>
-                <button className="btn" disabled={!!status||!docs.length} data-kb="ask" onClick={()=>{close();ask({ids,query});}}>
+              <div className="kb-row kb-toolbar">
+                <SearchControls value={options} change={change} selected={selected} state={state} disabled={!!status} configure={configure}/>
+                {pending?<small role="status">{t('正在搜索…')}</small>:result?
+                  <Details result={result} count={hits.length} compact onToggle={showScores}/>:<small>{t('{count} 篇文档',{count:docs.length})}</small>}
+                <button className="btn" disabled={!!status||!docs.length} data-kb="ask" onClick={()=>{close();ask({ids,query,...options});}}>
                   <Sparkles size={14}/>{t('知识问答')}</button></div>
             </div>
             <div className="kb-results">
               {query.trim()?hits.map(hit=><button className="kb-result" key={hit.id} data-kb="hit" onClick={()=>locate(hit)}>
                 <b>{hit.name}</b><small>{hit.heading} · L{hit.line}–{hit.last}</small>
                 <Excerpt hit={hit}/>
+                {scores&&(hit.semanticRank||hit.logit!=null)&&<small>{[hit.keywordRank&&t('关键词')+' #'+hit.keywordRank,
+                  hit.semanticRank&&t('语义')+' #'+hit.semanticRank+' · '+hit.similarity.toFixed(3),
+                  hit.logit!=null&&t('重排序')+' '+hit.logit.toFixed(3)].filter(Boolean).join('　')}</small>}
                 <small title={hit.file}>{relativeName(hit.file,items)}</small>
-              </button>):docs.map(doc=><div key={doc.file}>
+              </button>):docs.slice(0,shown).map(doc=><div key={doc.file}>
                 <div className="kb-row kb-file">
                   <button className="icon-btn" data-kb="outline" title={t('文档目录')} aria-expanded={detail?.file===doc.file}
                     onClick={()=>outline(doc)}><ChevronRight size={15}/></button>
@@ -281,7 +313,8 @@ export function KnowledgeDialog({initial,workspaces,close,openSource,ask,profile
                     <BookOpen size={13}/> {h.title} · L{h.line}</button>)}
                 </div>}
               </div>)}
-              {!pending&&query.trim()&&!hits.length&&<p>{t('没有相关片段，请更换关键词或启用查询扩展')}</p>}
+              {!query.trim()&&docs.length>shown&&<button className="btn" onClick={()=>setShown(n=>n+100)}>{t('加载更多')}</button>}
+              {!problem&&!pending&&query.trim()&&!hits.length&&<p>{t('未找到匹配片段，请调整关键词或检索方式。')}</p>}
             </div>
           </>}
       </section>

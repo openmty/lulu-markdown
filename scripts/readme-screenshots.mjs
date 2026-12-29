@@ -183,6 +183,11 @@ async function capture() {
   await fill('[data-kb=workspace]',atlas);
   await click('[data-kb=save]');
   await until('all(".kb-file").length===11');
+  if(process.argv.includes('--models')){
+    const {enableTestModels}=await import('./enable-test-models.mjs');
+    await enableTestModels(run,process.argv[process.argv.indexOf('--models')+1]);
+    await until('q("[data-kb=search-options]").innerText.includes('+JSON.stringify(en?'Hybrid search':'混合检索')+')');
+  }
   await fill('[data-kb=query]','Redis');
   await until('all("[data-kb=hit]").length>=3 && !!q(".kb-state [data-state=ready]")');
   assert.ok(!await run('q(".kb-dialog").innerText.includes("readme-session-")'));
@@ -222,6 +227,18 @@ async function capture() {
     await until('!!q(".chat-card")');
     await shot('chat-history');
     await click('.chat-subhead button');
+    await until('!!q("[data-ai=new]")');
+    await click('[data-ai=new]');
+    await click('[data-action=knowledge]');
+    await until('q("[data-kb=ask]")?.disabled===false');
+    await fill('[data-kb=query]',en?'How do we handle a cache miss?':'缓存未命中时如何处理？');
+    await click('[data-kb=ask]');
+    await until('!!q("[data-kb=settings]")');
+    await click('[data-kb=settings]');
+    await until('!!q(".kb-pop-settings")');
+    assert.ok(await run('q(".kb-pop-settings").scrollWidth<=q(".kb-pop-settings").clientWidth+1'));
+    await shot('retrieval');
+    await click('[data-kb=apply-search]');
     await click('[data-action=ai]');
     await until('!q(".ai-panel")');
   } finally { provider.close(); }
@@ -229,6 +246,12 @@ async function capture() {
   await click('[data-action=settings]');
   await until('all(".theme-choice").length===9');
   await shot('themes','.settings-dialog');
+  await click('[data-page=models]');
+  await until('!!q("[data-model=zip]")');
+  await shot('models','.settings-dialog');
+  await click('[data-page=retrieval]');
+  await until('!!q("[data-model=default-rank]")&&!!q(".lm-entry")');
+  await shot('retrieval-settings','.settings-dialog');
   await click('[data-page=guide]');
   await until('!!q(".manual-version")');
   const pkg = JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));
@@ -313,6 +336,7 @@ async function capture() {
   const folder = path.join(root,'.github/screenshots',locale);
   await fs.mkdir(folder,{recursive:true});
   for (const [name,data] of shots) {
+    if(process.argv.includes('--retrieval-only')&&!['knowledge','retrieval','models','retrieval-settings'].includes(name))continue;
     if(process.argv.includes('--settings-only')&&!['themes','guide','history-scope','history-storage','backup'].includes(name))continue;
     await fs.writeFile(path.join(folder,name+'.png'),data);
   }

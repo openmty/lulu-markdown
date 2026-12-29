@@ -7,12 +7,14 @@ directories:
   buildResources: build
 
 npmRebuild: false
+afterPack: scripts/copy-ort.cjs
 publish: null
 
 files:
   - '**/*'
   - '!release/**'
   - '!build-output/**'
+  - '!scripts/**'
   - '!icons/**'
   - '!*.log'
   - '!.git/**'

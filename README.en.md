@@ -20,7 +20,7 @@
   <img src=".github/screenshots/en/editor-light.png" width="100%" alt="Lulu MD with two individually opened files above two workspaces, a Mermaid flowchart and numbered TypeScript code">
 </picture>
 
-**[v0.4.2](CHANGELOG.md) development preview** · Find an earlier discussion and branch from any turn. Preview context before sending and decide which preferences to remember. Downloads point to the latest published release.
+**[v0.4.3](CHANGELOG.md) development preview** · Retrieve passages by meaning, compare rankings and verify answers against your notes. Local inference runs on the CPU. Downloads point to the latest published release.
 
 ## Explore the editor
 
@@ -127,17 +127,34 @@ Click **Apply** to see the new branch. Switch to source mode to find the same tw
 
 ### Development preview · Find answers in your notes
 
+Open **Settings → Local models**, import a trusted ZIP or extracted folder and select an embedding model. Compare available retrieval options in Knowledge base settings. Reranking is off by default. Keyword search works without a model. Weights are distributed separately through [model releases](https://github.com/openmty/lulu-markdown-models/releases). Vector backups are optional. Full migration can include installed catalog models. Reauthorize external services on your new device.
+
+![Local models](.github/screenshots/en/models.png)
+
 1. Open **Knowledge base** in the top bar, create a base, add workspaces, folders or files, then choose **Save and index**. The **⋯** menu in the file tree also lets you add a source.
 2. Press `Ctrl+F` or `⌘F`, select **Knowledge search** and try `Redis`. Click a passage to open the file and select the match. Search works offline on saved files without a model.
 3. Connect a chat model and choose **Ask AI**. Try “How should we handle a cache miss?” Select one or more bases and click `[1]` to check a claim. Normal questions send relevant excerpts. **Deep analysis** asks before sending all indexed passages from the selected bases in batches.
 
+Choose **Use knowledge base** in the AI assistant and click the base name to search and select multiple bases. Click the current search method to adjust one question or the current chat. Choose a dedicated reranker, chat reranking or neither. Query expansion and chat reranking make extra chat model calls. Expand **Knowledge search complete** above an answer to check models, passage counts, timings and any fallbacks.
+
 <a href=".github/screenshots/en/knowledge.png"><img src=".github/screenshots/en/knowledge.png" alt="Redis search results in the Atlas engineering knowledge base with section names, highlights and line numbers" width="100%"></a>
+
+Click the search method below the knowledge search box to change retrieval or reranking for that search. Expand the match count for model details, timings and ranks. After choosing a dedicated reranker, enable it by default in **Settings → Knowledge base**. Tests compare only available methods.
+
+<details>
+<summary>View retrieval settings in the AI assistant</summary>
+
+![Retrieval settings with BGE and mMARCO running on the local CPU](.github/screenshots/en/retrieval.png)
+
+![Default retrieval method, dedicated reranker and per-library index status](.github/screenshots/en/retrieval-settings.png)
+
+</details>
 
 For a private deployment, choose **Settings → Network & privacy → Intranet** and add the allowed server origins. **Offline** allows only local services. The local index is unencrypted. No embedding model, reranker or vector service is required. See the [knowledge base guide in Chinese](docs/knowledge-0.4.0.md).
 
 ### Development preview · AI assistant
 
-Run `dev-ai-0-4-2` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
+Run `dev-ai-0-4-3` from source and open **Settings → AI assistant**. Choose Ollama or an OpenAI-compatible API, enter the service URL, model name and optional key, then save. AI and auto-completion are off by default.
 
 **Switch models** by clicking the model name at the bottom of the composer, then clicking the name again in the reasoning panel. You can also open the panel with `Ctrl+Shift+M` (`⌘⇧M` on macOS). Use the reset button to restore the model’s default reasoning effort.
 
@@ -229,7 +246,7 @@ npm run dist:mac -- --x64     # Intel Mac only
 npm run dist:mac -- --arm64   # Apple Silicon Mac only
 ```
 
-Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-2` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
+Follow the [version checklist in Chinese](addVersion.md) to update the user guide, both READMEs and [CHANGELOG.md](CHANGELOG.md) together. Run [Build Lulu MD](https://github.com/openmty/lulu-markdown/actions/workflows/desktop-release.yml) manually and select `dev-ai-0-4-3` to build test artifacts for all four targets. Only `main` offers release drafts. See the [release guide in Chinese](.github/RELEASE.zh-CN.md).
 
 </details>
 

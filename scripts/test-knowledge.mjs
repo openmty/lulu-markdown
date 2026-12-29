@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import electron from 'electron';
 
@@ -42,22 +42,26 @@ await fs.writeFile(path.join(dir,'ai.json'),JSON.stringify({enabled:true,consent
 async function test() {
   await app.whenReady();
   let win;
+  const errors=[];
   const ready=new Promise(resolve=>app.once('browser-window-created',(_,w)=>{
     win=w;win.show=()=>{};
     win.webContents.setBackgroundThrottling(false);
-    win.webContents.on('console-message',info=>{if(info.level==='error') console.log(info.message.slice(0,300));});
+    win.webContents.on('console-message',info=>{if(info.level==='error')errors.push(info.message.slice(0,300));});
     win.webContents.once('did-finish-load',resolve);
   }));
   if (process.argv.includes('--packaged')) {
+    process.env.LOCALAPPDATA=dir;
     Object.defineProperty(app,'isPackaged',{value:true});
-    Object.defineProperty(process,'resourcesPath',{value:fileURLToPath(new URL('../release/win-unpacked/resources/',import.meta.url))});
-    await import('../release/win-unpacked/resources/app.asar/src/main/index.js');
+    const {version}=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8'));
+    const resources=path.resolve(out,'../release/v'+version,'win-unpacked/resources');
+    Object.defineProperty(process,'resourcesPath',{value:resources});
+    await import(pathToFileURL(path.join(resources,'app.asar','src/main/index.js')));
   } else await import('../src/main/index.js');
   await ready;
   win.setContentSize(1240,806);
   const run=expr=>win.webContents.executeJavaScript(expr);
-  const until=async expr=>{
-    for(let i=0;i<200;i++){if(await run(expr)) return;await wait(35);}
+  const until=async (expr,attempts=200)=>{
+    for(let i=0;i<attempts;i++){if(await run(expr)) return;await wait(35);}
     throw Error(expr+'\n'+await run('document.body.innerText.slice(-1000)'));
   };
   const click=s=>run('q('+JSON.stringify(s)+').click()');
@@ -94,14 +98,85 @@ async function test() {
   await until('!!q("[data-kb=hit]")');
   assert.equal(calls.length,0);
   await shot('search');
+  // Search and chat use the same selector, with chat-only actions omitted in search.
+  await click('[data-kb=search-options]');
+  await until('!!q(".kb-dialog .kb-pop-settings")&&!q("[data-kb=rerank]")&&!q("[data-kb=expand]")');
+  assert.ok(await run('!q(".kb-tools").innerText.includes("跟随设置")'));
+  await click('[data-kb-choice=hybrid]');
+  await until('!!q("[data-kb=configure-models]")');
+  await shot('search-options');
+  await click('[data-kb=configure-models]');
+  await until('!!q("[data-model=zip]")');
+  await click('.settings-dialog header button');
+  await until('!q(".settings-dialog")&&q("[data-kb=query]")?.value==="考核标准"');
+  await click('[data-kb=preferences]');
+  await until('q("[data-model=default-rank]")?.disabled===true');
+  await click('[data-model-tab="1"]');
+  await until('!!q("[data-model=questions]")');
+  await fill('[data-model=questions]','考核标准');
+  await click('[data-model=compare]');
+  await until('!!q("[data-model=comparison]")');
+  assert.equal(await run('document.querySelectorAll("[data-model=comparison]").length'),1);
+  await click('.settings-dialog header button');
+  await until('!q(".settings-dialog")&&!!q("[data-kb=hit]")');
+
   await click('[data-kb=ask]');
-  await until('q("[data-ai=scope]")?.value==="knowledge" && !!q("[data-kb=select]")');
-  await run('q(".kb-options").open=true');
+  await until('q("[data-ai=scope]")?.value==="knowledge" && !!q("[data-kb=settings]")');
+  assert.ok(await run('q("[data-kb=settings]").innerText.includes("关键词检索")'));
+  await click('[data-kb=libraries]');
+  await until('!!q("[data-kb=select]")');
+  await fill('[data-kb=filter-library]','unknown');
+  await until('!q("[data-kb=select]")');
+  await fill('[data-kb=filter-library]','FDE');
+  await until('!!q("[data-kb=select]")');
+  await click('[data-kb=select]');
+  await until('q("[data-ai=send]").disabled');
+  await click('[data-kb=select]');
+  await shot('libraries');
+  await click('[data-kb=new-library]');
+  await until('!!q("[data-kb=name]")');
+  await fill('[data-kb=name]','资料镜像');
+  await fill('[data-kb=workspace]',docs);
+  await click('[data-kb=save]');
+  await until('q(".kb-tools h3")?.innerText==="资料镜像" && document.querySelectorAll(".kb-file").length===4');
+  // Overlapping sources count each file once and the new base is selected on creation.
+  await until('q("[data-kb=libraries]").innerText.includes("2 个知识库")&&q("[data-kb=libraries]").innerText.includes("4 篇文档")');
+  await click('[data-kb=remove]');
+  await until('q(".kb-tools h3")?.innerText==="FDE 培训资料"');
+  await click('[data-kb=close]');
+  await until('q("[data-kb=libraries]").innerText.includes("FDE 培训资料")');
+  await click('[data-kb=settings]');
+  await click('[data-help="重排方式"]');
+  await until('q(".setting-tip")?.innerText.includes("候选片段")');
+  await run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
+  await until('!q(".setting-tip")&&!!q(".kb-pop")');
+  await click('[data-kb-choice=semantic]');
+  await until('!!q("[data-kb=configure-models]")');
+  await click('[data-kb=configure-models]');
+  await until('!!q("[data-model=zip]")&&!q(".kb-pop")');
+  await click('.settings-dialog header button');
+  await until('!q(".settings-dialog")');
+  await click('[data-kb=settings]');
+  await click('[data-kb=global-search]');
+  await until('q("[data-page=retrieval]").getAttribute("aria-current")==="page"&&!q(".kb-pop")');
+  await click('.settings-dialog header button');
+  await until('!q(".settings-dialog")');
+  await click('[data-kb=settings]');
+  await click('[data-kb=dedicated]');
+  await until('!!q("[data-kb=configure-ranker]")');
+  await click('[data-kb=reset-search]');
   await click('[data-kb=expand]');
   await click('[data-kb=rerank]');
+  await until('q("[data-kb=rerank]").ariaPressed==="true" && q("[data-kb-choice=once]").ariaPressed==="true"');
+  await shot('retrieval');
+  await click('[data-kb=apply-search]');
+  await until('!q(".kb-pop")&&q("[data-kb=settings]").innerText.includes("AI 重排")');
   await click('[data-ai=send]');
   await until('!!q(".kb-cite")');
   assert.equal(calls.length,3);
+  assert.ok(await run('!q(".kb-trace").open&&!q("[data-kb=settings]").innerText.includes("AI 重排")'));
+  await click('.kb-trace summary');
+  await until('q(".kb-trace").innerText.includes("大模型重排") && q(".kb-trace").innerText.includes("AI 查询扩展")');
   assert.ok(calls.at(-1)[1].content.includes('考核标准'));
   assert.ok(!JSON.stringify(calls).includes(dir));
   assert.equal(await run('q(".ai-reply").textContent.includes("87456")'),false);
@@ -110,8 +185,13 @@ async function test() {
   await click('.kb-cite');
   await until('!!q(".md-editable-host[aria-busy=false]") || !!q(".cm-content")');
   await until('getSelection().toString().includes("考核") || (q(".cm-content")?.cmTile.root.view.state.selection.main.to>q(".cm-content")?.cmTile.root.view.state.selection.main.from)');
-  await run('q(".kb-options").open=true');
+  await click('[data-kb=settings]');
+  await click('[data-kb=expand]');
+  await click('[data-kb-choice=chat]');
+  await click('[data-kb=apply-search]');
+  await click('[data-kb=mode]');
   await click('[data-kb=deep]');
+  await until('!q("[data-kb=settings]") && q(".kb-options").innerText.includes("4 篇")');
   await fill('[data-ai=input]','总结全部资料');
   await click('[data-ai=send]');
   await until('document.querySelectorAll(".kb-cite").length===2');
@@ -120,6 +200,68 @@ async function test() {
   assert.ok(batches.length>1);
   assert.ok(batches.some(messages=>messages[1].content.includes('分批核对末段')));
   assert.ok(calls.some(messages=>messages[1].content.includes('代码评估清单')));
+  await click('[data-kb=mode]');
+  await click('[data-kb=normal]');
+  await until('q("[data-kb=settings]").innerText.includes("AI 查询扩展")');
+  await click('[data-kb=settings]');
+  await click('[data-kb=reset-search]');
+  await click('[data-kb=apply-search]');
+  if(process.argv.includes('--models')){
+    // Optional end-to-end check using the real release packs, isolated from the installed app.
+    const {enableTestModels}=await import('./enable-test-models.mjs');
+    await enableTestModels(run,process.argv[process.argv.indexOf('--models')+1]);
+    await until('q("[data-kb=settings]")?.innerText.includes("混合检索 · 专用重排")',650);
+    await click('[data-kb=settings]');
+    await until('q("[data-kb=dedicated]").ariaPressed==="true"&&q(".kb-pop").innerText.includes("BGE")&&q(".kb-pop").innerText.includes("mMARCO")');
+    await click('[data-kb=rerank]');
+    await until('q("[data-kb=dedicated]").ariaPressed==="false"&&q("[data-kb=rerank]").ariaPressed==="true"');
+    await click('[data-kb=dedicated]');
+    await shot('hybrid');
+    await click('[data-kb=apply-search]');
+    const before=calls.length;
+    await fill('[data-ai=input]','考核标准是什么？');
+    await click('[data-ai=send]');
+    await until('document.querySelectorAll(".kb-cite").length===3',500);
+    assert.equal(calls.length,before+1);
+    await run('Array.from(document.querySelectorAll(".kb-trace")).at(-1).open=true');
+    const trace=await run('Array.from(document.querySelectorAll(".kb-trace")).at(-1).innerText');
+    console.log(trace);
+    for(const label of ['BGE','mMARCO','混合排序','专用模型重排'])assert.ok(trace.includes(label));
+    assert.ok(!trace.includes('已降级'));
+    await shot('hybrid-answer');
+    await click('[data-action=knowledge]');
+    await until('q("[data-kb=search-options]")?.innerText.includes("混合检索")');
+    await click('[data-kb=search-options]');
+    await click('[data-kb-choice=keyword]');
+    await click('[data-kb=none]');
+    await click('[data-kb=apply-search]');
+    await until('q("[data-kb=search-options]").innerText==="关键词检索"');
+    await fill('[data-kb=query]','考核标准');
+    await until('!!q("[data-kb=hit]")');
+    assert.ok(await run('!q(".lm-detail").textContent.includes("mMARCO")'));
+    await click('[data-kb=search-options]');
+    await click('[data-kb=reset-search]');
+    await click('[data-kb=apply-search]');
+    await until('q(".lm-detail")?.textContent.includes("mMARCO")');
+    await click('.lm-detail summary');
+    await shot('search-hybrid');
+    await click('[data-kb=preferences]');
+    await until('q("[data-model=default-rank]")?.ariaChecked==="true"');
+    await click('[data-model-tab="1"]');
+    await until('!!q("[data-model=questions]")');
+    await fill('[data-model=questions]','考核标准');
+    await click('[data-model=compare]');
+    await until('document.querySelectorAll("[data-model=comparison]").length===4');
+    await shot('compare');
+    await click('.settings-dialog header button');
+    await click('[data-kb=close]');
+    assert.equal(calls.length,before+1);
+
+  }
+  await click('[data-kb=settings]');
+  await click('[data-kb-choice=once]');
+  await click('[data-kb=expand]');
+  await click('[data-kb=apply-search]');
   hold=true;
   await fill('[data-ai=input]','停止这次任务');
   await click('[data-ai=send]');
@@ -128,6 +270,7 @@ async function test() {
   await click('[data-ai=stop]');
   await until('!!q("[data-ai=send]")');
   hold=false;
+  assert.ok(await run('q("[data-kb=settings]").innerText.includes("AI 查询扩展")'));
   await click('[data-action=knowledge]');
   await until('!!q("[data-kb=summary]")&&!q("[data-kb=summary]").disabled');
   await click('[data-kb=summary]');
@@ -138,7 +281,7 @@ async function test() {
   await until('!!q("[data-kb=start]")');
   assert.equal(await fs.readFile(file,'utf8'),sample);
   await click('[data-kb=close]');
-  await until('q(".kb-options").open && !q("[data-kb=select]") && q("[data-ai=send]").disabled');
+  await until('!!q("[data-kb=libraries]") && !q("[data-kb=settings]") && q("[data-ai=send]").disabled');
   await click('[data-action=settings]');
   await click('[data-page=network]');
   await until('!!q("[value=offline]")');
@@ -146,6 +289,7 @@ async function test() {
   await click('[data-kb=network-save]');
   await until('lulu.network().then(r=>r.value.mode==="offline")');
   await shot('network');
+  assert.deepEqual(errors,[]);
   console.log('Offline search, scope, sync, source navigation, query expansion, reranking, citations, deep analysis, cancel, summary, deletion and privacy passed.');
 }
 const timeout=setTimeout(()=>app.exit(2),90000);

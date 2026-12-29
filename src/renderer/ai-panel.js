@@ -13,7 +13,8 @@ import {locales,t} from '../shared/i18n.js';
 import {diagram} from './preview-render.js';
 import {diagramInstruction,diagramSource,useAIRequest} from './ai-request.js';
 import {AIActivity} from './ai-activity.js';
-import {KnowledgeOptions,KnowledgeReply} from './knowledge-context.js';
+import {KnowledgeReply,RetrievalTrace} from './knowledge-context.js';
+import {KnowledgeOptions,chatDefaults} from './knowledge-options.js';
 import {citedMarkdown,grounding,retrieveKnowledge} from './knowledge-rag.js';
 import {Completion} from './ai-completion.js';
 import {Attachments,AttachmentTools,useAttachments} from './ai-context.js';
@@ -149,7 +150,7 @@ export function AIPanel(props) {
 }
 
 function Conversation({config,open,setOpen,configure,profile,choice,effort,setEffort,switchProfile,editor,tab,tabs,mode,show,reveal,
-  knowledgeRequest,consumed,openLibrary,openSource,chatRef,c,slot}) {
+  knowledgeRequest,consumed,openLibrary,openRetrieval,openSource,chatRef,c,slot}) {
   const session=c.session,turns=session.turns;
   const setTurns=value=>c.patch(session.id,{turns:typeof value==='function'?value(turns):value});
   const [limit,render]=useState(40);
@@ -159,7 +160,8 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
   const [target,setTarget] = useState(null);
   const [selection,setSelection] = useState(null);
   const [scope,setScope] = useState('none');
-  const [library,setLibrary]=useState({ids:[],expand:false,rerank:false,deep:false});
+  const [library,setLibrary]=useState(()=>({ids:[],...chatDefaults(session)}));
+  const [trace,setTrace]=useState(null);
   const [retrieving,setRetrieving]=useState(false);
   const [stage,setStage]=useState('');
   const retrieval=useRef();
@@ -245,7 +247,8 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
   useEffect(()=>{
     if (!knowledgeRequest || busy) return;
     setScope('knowledge');
-    setLibrary({ids:knowledgeRequest.ids});
+    const {ids,mode,localRank}=knowledgeRequest;
+    setLibrary({ids,...(mode||localRank!=null?{mode,localRank,once:true}:chatDefaults(session))});
     setAction('ask');
     setInput(knowledgeRequest.query);
     attachments.reset();
@@ -350,7 +353,7 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
       destination = tab && {id:tab.id,value:tab.content,range};
     }
 
-    setStage('');
+    setStage('');setTrace(null);
     let context;
     if (spec.knowledge) {
       const controller=retrieval.current=new AbortController();
@@ -359,6 +362,7 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
       request.setError('');
       try {
         context=await retrieveKnowledge(spec,profile,controller.signal,setStage);
+        setTrace(context.trace);setStage('');
       } catch(e) {
         request.setError(e.message);
         setPending(null);
@@ -411,7 +415,7 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
       }));
       const {startedAt,firstAt,finishedAt}=job.activity;
       const turn={id:job.id,spec,question:spec.question,answer,code,issues,usage,math:result.math,
-        activity:job.activity,refs:context?.refs,notice:context?.notice,files,model:profile.model,endpoint:profile.endpoint,
+        activity:job.activity,trace:context?.trace,refs:context?.refs,notice:context?.notice,files,model:profile.model,endpoint:profile.endpoint,
         time:Date.now(),rounds:prepared.info.chosen.length,memory:prepared.info.included.map(m=>m.id),
         elapsed:finishedAt-startedAt,first:firstAt-startedAt,cost:costOf(profile,usage),
         inputPrice:profile.inputPrice,outputPrice:profile.outputPrice};
@@ -426,6 +430,9 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
         attachments.reset();
         setInput('');
         setAction('ask');
+        if(spec.knowledge?.once&&!spec.knowledge.deep){
+          setLibrary(current=>({ids:current.ids,...chatDefaults(session)}));
+        }
         setScope(context?'knowledge':'none');
         setSelection(null);
       }
@@ -498,6 +505,7 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
           {turn.model&&<small>{turn.model} · {turn.time&&new Date(turn.time).toLocaleString()}</small>}
           <div className="ai-question">{turn.question}</div>
           {turn.spec?.names && <small className="ai-file-names">{turn.spec.names}</small>}
+          <RetrievalTrace trace={turn.trace}/>
           <AIActivity activity={turn.activity}/>
           {turn.code && <DiagramPreview source={turn.code} checked={setValid}/>}
           {turn.math && <div className="ai-math" dangerouslySetInnerHTML={{__html:turn.math}}/>}
@@ -525,6 +533,7 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
         </div>)}
         {pending && <><div className="ai-question">{pending.question}</div>
           {stage&&<small role="status">{stage}</small>}
+          <RetrievalTrace trace={trace}/>
           <AIActivity activity={request.stream} review={pending.action === 'review'}/></>}
         {!pending && request.error && request.last?.failed && <AIActivity activity={request.last}/>}
       </div>
@@ -561,7 +570,8 @@ function Conversation({config,open,setOpen,configure,profile,choice,effort,setEf
             {Object.entries(locales).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
           </select>}
         </div>
-        {scope==='knowledge'&&<KnowledgeOptions value={library} change={setLibrary} disabled={busy} openLibrary={openLibrary} endpoint={profile.endpoint}/>}
+        {scope==='knowledge'&&<KnowledgeOptions value={library} change={setLibrary} disabled={busy} openLibrary={openLibrary}
+          configure={openRetrieval} profile={profile} saveChat={prefs=>c.patch(session.id,{retrieval:prefs})}/>}
         {source && <details className="ai-context"><summary>{tab.name} · {t('{count} 字符',{count:source.length})}</summary>
           <pre>{source}</pre></details>}
         <Attachments items={attachments} busy={busy}/>

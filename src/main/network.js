@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {replaceFile} from './document-io.js';
 import {allowed,currentNetwork,setNetwork,networkSettings} from './network-policy.js';
 
-export async function registerNetwork({getWindow,renderer}) {
+export async function registerNetwork({getWindow,renderer},onChange) {
   const {app,session,ipcMain}=electron;
   const file=path.join(app.getPath('userData'),'network.json');
   let saving=false;
@@ -26,7 +26,7 @@ export async function registerNetwork({getWindow,renderer}) {
     if (event.sender!==getWindow()?.webContents||event.senderFrame!==event.sender.mainFrame||
         event.senderFrame.url!==pathToFileURL(renderer).href) return {ok:false};
     try {
-      if (data) await save(networkSettings(data));
+      if (data) {await save(networkSettings(data));await onChange?.();}
       return {ok:true,value:currentNetwork()};
     } catch { return {ok:false}; }
   });

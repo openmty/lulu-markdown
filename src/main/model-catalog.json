@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "models": [
+    {
+      "schema": 1,
+      "id": "bge-small-zh-v1.5-int8",
+      "name": "BGE Small 中文 v1.5",
+      "version": "1.0.0",
+      "minApp": "0.4.3",
+      "kind": "embedding",
+      "arch": "any",
+      "cpu": "baseline",
+      "runtime": "onnx-cpu",
+      "quantization": "int8",
+      "language": "zh",
+      "maxTokens": 512,
+      "padId": 0,
+      "inputs": [
+        "input_ids",
+        "attention_mask",
+        "token_type_ids"
+      ],
+      "output": "last_hidden_state",
+      "pooling": "cls",
+      "normalize": true,
+      "dimensions": 512,
+      "queryPrefix": "为这个句子生成表示以用于检索相关文章：",
+      "passagePrefix": "",
+      "license": "MIT",
+      "source": {
+        "repo": "Xenova/bge-small-zh-v1.5",
+        "revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781",
+        "weights": "onnx/model_quantized.onnx",
+        "base": "BAAI/bge-small-zh-v1.5"
+      },
+      "files": {
+        "model.onnx": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc",
+        "tokenizer.json": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+        "tokenizer_config.json": "e6f3b96db926a37d4039995fbf5ad17de158dfb8f6343d607e4dbaad18d75f5a",
+        "config.json": "d4193ead3a810fd694fa8a31d7fc72fbaebc0668b603e398734bf2f6538ff42f",
+        "special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+        "LICENSE": "587a673933425dbc36ec61268d3b954051b2d3ef3c9b322ede357976055ffdd5",
+        "NOTICE": "3102e5453ab53d1b2a2a13f2dd57a0e901e4e8cd8925ca425f58c08b067223a7"
+      },
+      "url": "https://github.com/openmty/lulu-markdown-models/releases/download/v1.0.0/bge-small-zh-v1.5-int8-v1.0.0.zip",
+      "bytes": 24454896,
+      "sha256": "47b9a19740f49bc5c9d1c01ce5c3261e3c9e9ad58155e67e3aca42861158c696"
+    },
+    {
+      "schema": 1,
+      "id": "multilingual-e5-small-int8",
+      "name": "Multilingual E5 Small",
+      "version": "1.0.0",
+      "minApp": "0.4.3",
+      "kind": "embedding",
+      "arch": "any",
+      "cpu": "baseline",
+      "runtime": "onnx-cpu",
+      "quantization": "int8",
+      "language": "multilingual",
+      "maxTokens": 512,
+      "padId": 1,
+      "inputs": [
+        "input_ids",
+        "attention_mask",
+        "token_type_ids"
+      ],
+      "output": "last_hidden_state",
+      "pooling": "mean",
+      "normalize": true,
+      "dimensions": 384,
+      "queryPrefix": "query: ",
+      "passagePrefix": "passage: ",
+      "license": "MIT",
+      "source": {
+        "repo": "Xenova/multilingual-e5-small",
+        "revision": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+        "weights": "onnx/model_quantized.onnx",
+        "base": "intfloat/multilingual-e5-small"
+      },
+      "files": {
+        "model.onnx": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+        "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+        "tokenizer_config.json": "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+        "config.json": "cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1",
+        "special_tokens_map.json": "d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7",
+        "LICENSE": "b5cb7ff7859e7d282d98fc43ab081b0dda5dc659dc3385cf65740c759a7e6a6c",
+        "NOTICE": "25fe2cca33076b17b670b6bad31dbb9d6b826ffd655dbb0e3c7f8b1e8bb84a62"
+      },
+      "url": "https://github.com/openmty/lulu-markdown-models/releases/download/v1.0.0/multilingual-e5-small-int8-v1.0.0.zip",
+      "bytes": 135395920,
+      "sha256": "84bdb99e89aa62b2a13e0f3d16567db75a2a0aeb88d93c42af1edac832d3895a"
+    },
+    {
+      "schema": 1,
+      "id": "mmarco-minilm-int8-arm64",
+      "name": "mMARCO MiniLM ARM64",
+      "version": "1.0.0",
+      "minApp": "0.4.3",
+      "kind": "rerank",
+      "arch": "arm64",
+      "cpu": "baseline",
+      "runtime": "onnx-cpu",
+      "quantization": "int8",
+      "language": "multilingual",
+      "maxTokens": 512,
+      "padId": 1,
+      "inputs": [
+        "input_ids",
+        "attention_mask"
+      ],
+      "output": "logits",
+      "pooling": "logits",
+      "pair": true,
+      "license": "Apache-2.0",
+      "source": {
+        "repo": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+        "revision": "1427fd652930e4ba29e8149678df786c240d8825",
+        "weights": "onnx/model_qint8_arm64.onnx",
+        "base": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+      },
+      "files": {
+        "model.onnx": "1825907d6c1a9001ff78124780bbde20a614a8c3df3b63409cf3c72c6fe5c8b4",
+        "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
+        "tokenizer_config.json": "e7fbfbfa6347b4e414c1cee50d142e2c2f9a895dad68b068ae83a8b564c3837e",
+        "config.json": "cc2cfe51aa3fd759d21d21acf5dfd6994aa67a3c9210636d22e143699d336c77",
+        "special_tokens_map.json": "378eb3bf733eb16e65792d7e3fda5b8a4631387ca04d2015199c4d4f22ae554d",
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "NOTICE": "f4fd49c43ec99330f3d3138f82f39088aa95fe81e9428370bd39067de637964f"
+      },
+      "url": "https://github.com/openmty/lulu-markdown-models/releases/download/v1.0.0/mmarco-minilm-int8-arm64-v1.0.0.zip",
+      "bytes": 135718053,
+      "sha256": "4accd03b0d723936ae24883b5bf8bddebcc429a7323afe5f3b8ec54e267ee922"
+    },
+    {
+      "schema": 1,
+      "id": "mmarco-minilm-int8-avx2",
+      "name": "mMARCO MiniLM AVX2",
+      "version": "1.0.0",
+      "minApp": "0.4.3",
+      "kind": "rerank",
+      "arch": "x64",
+      "cpu": "avx2",
+      "runtime": "onnx-cpu",
+      "quantization": "int8",
+      "language": "multilingual",
+      "maxTokens": 512,
+      "padId": 1,
+      "inputs": [
+        "input_ids",
+        "attention_mask"
+      ],
+      "output": "logits",
+      "pooling": "logits",
+      "pair": true,
+      "license": "Apache-2.0",
+      "source": {
+        "repo": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+        "revision": "1427fd652930e4ba29e8149678df786c240d8825",
+        "weights": "onnx/model_quint8_avx2.onnx",
+        "base": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+      },
+      "files": {
+        "model.onnx": "6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b",
+        "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
+        "tokenizer_config.json": "e7fbfbfa6347b4e414c1cee50d142e2c2f9a895dad68b068ae83a8b564c3837e",
+        "config.json": "cc2cfe51aa3fd759d21d21acf5dfd6994aa67a3c9210636d22e143699d336c77",
+        "special_tokens_map.json": "378eb3bf733eb16e65792d7e3fda5b8a4631387ca04d2015199c4d4f22ae554d",
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "NOTICE": "1e9d7da9dcfb2a86b858a83875f693eef80d613284d2c6fc0a8d4dd801f32829"
+      },
+      "url": "https://github.com/openmty/lulu-markdown-models/releases/download/v1.0.0/mmarco-minilm-int8-avx2-v1.0.0.zip",
+      "bytes": 135718043,
+      "sha256": "2e306e4a2e15673a973e9f86e2811ebb5ee2a716731b26106ebdc6c54e0c77e2"
+    }
+  ]
+}

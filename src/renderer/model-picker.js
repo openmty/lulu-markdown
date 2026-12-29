@@ -18,7 +18,10 @@ function Popup({anchor,popup,page,children}) {
       const flip=above<120&&below>above;
       node.style.maxHeight=Math.min(page==='models'?320:190,flip?below:above)+'px';
       node.style.left=Math.max(8,Math.min(box.right-node.offsetWidth,innerWidth-node.offsetWidth-8))+'px';
-      node.style.top=(flip?box.bottom+7:box.top-7-node.offsetHeight)+'px';
+      // The effort controls can change height when provider metadata arrives.
+      // Anchor the near edge directly, including before ResizeObserver fires.
+      node.style.top=flip?(box.bottom+7)+'px':'auto';
+      node.style.bottom=flip?'auto':(innerHeight-box.top+7)+'px';
     }
     position();
     const resize=new ResizeObserver(position);

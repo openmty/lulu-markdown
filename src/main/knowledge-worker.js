@@ -1,11 +1,17 @@
 import {workerData,parentPort} from 'node:worker_threads';
 import {watch} from 'chokidar';
+import {Semantic} from './semantic.js';
 import {KnowledgeStore,ignored} from './knowledge-store.js';
 
 const store=new KnowledgeStore(workerData.file);
 const watchers=new Map(), jobs=new Map(), queued=new Map(), timers=new Map();
 const notify=(id,progress)=>parentPort.postMessage({event:{id,progress}});
-let active=false;
+let active=false,serial=0;
+const pending=new Map(),searches=new Map();
+const semantic=new Semantic(store,data=>new Promise((resolve,reject)=>{
+  pending.set(++serial,value=>value?resolve(value):reject(Error()));
+  parentPort.postMessage({inference:serial,data});
+}),(id,state)=>{if(!jobs.has(id))notify(id,state);});
 
 function schedule(id,rebuild=false) {
   if (store.library(id).paused) return;
@@ -29,13 +35,14 @@ async function drain() {
     try {
       notify(id,{scanning:true,total:0});
       await store.sync(id,{progress,rebuild,cancelled:()=>jobs.get(id)!==job});
-      if (jobs.get(id)===job) notify(id,null);
+      if (jobs.get(id)===job) {notify(id,null);semantic.schedule(id);}
     } catch { notify(id,{error:true}); }
     if (jobs.get(id)===job) jobs.delete(id);
   }
   active=false;
 }
 function cancel(id) {
+  semantic.cancel(id);
   jobs.delete(id);
   queued.delete(id);
   clearTimeout(timers.get(id));
@@ -71,17 +78,22 @@ async function run(action,input) {
       for(const uid of input.ids) {
         const item=store.library(uid);
         notify(uid,null);
-        if(item.auto&&!item.detached)start(item);
+        if(item.detached||item.paused)semantic.bindCached(item);
+        else if(item.auto)start(item);
+        else semantic.schedule(uid);
       }
       break;
-    case 'list': return store.list();
+    case 'configure': semantic.configure(input);break;
+    case 'stats': return semantic.info();
+    case 'clean': return semantic.info(true);
+    case 'list': return store.list().map(lib=>({...lib,vector:semantic.stats.get(lib.id),retrieval:semantic.describe(lib)}));
     case 'save': {
       const uid=store.save(input);
       cancel(uid);
       start(store.library(uid));
       return uid;
     }
-    case 'remove': cancel(id);store.remove(id);break;
+    case 'remove': cancel(id);store.remove(id);semantic.stats.delete(id);break;
     case 'pause': store.pause(id,true);cancel(id);break;
     case 'sync': case 'rebuild':
       if(store.library(id).detached)throw Error('请先授权知识来源');
@@ -89,8 +101,19 @@ async function run(action,input) {
       if (action==='rebuild') cancel(id);
       start(store.library(id),action==='rebuild');
       break;
-    case 'documents': return store.documents(input.ids);
-    case 'search': return store.search(input);
+    case 'fileCount': return store.fileCount(input.ids);
+    case 'documents': return store.documents(input.ids,input.compact===true);
+    case 'search': return (await semantic.search(input)).rows;
+    case 'cancelSearch': searches.delete(input.token);break;
+    case 'retrieve': {
+      const {token}=input;
+      if(!token)return semantic.search(input);
+      const job={};
+      searches.set(token,job);
+      const cancelled=()=>searches.get(token)!==job;
+      try{return await semantic.search(input,cancelled);}
+      finally{if(!cancelled())searches.delete(token);}
+    }
     case 'detail': return store.detail(input);
     case 'read': return store.read(input);
     case 'evidence': return store.evidence(input);
@@ -98,7 +121,8 @@ async function run(action,input) {
     default: throw Error();
   }
 }
-parentPort.on('message',async ({seq,action,input})=>{
+parentPort.on('message',async ({seq,action,input,reply,output})=>{
+  if(reply){pending.get(reply)?.(output);pending.delete(reply);return;}
   try {parentPort.postMessage({seq,value:await run(action,input)});}
   catch(e) {
     const safe=['知识库不存在','请检查名称与来源','请先选择知识库','文件内容已变化，请重新搜索。'];

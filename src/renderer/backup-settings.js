@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {ArrowLeft,DatabaseBackup,Download,FileCog,LockKeyhole,Upload,CheckCircle2,LoaderCircle,FolderOpen,MessagesSquare,LibraryBig,PackageOpen} from 'lucide-react';
 import {t} from '../shared/i18n.js';
 import {Caption} from './setting-help.js';
@@ -24,8 +24,21 @@ const actions={export:['导出备份',Download],import:['导入备份',Upload]};
 
 export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,backupInput}) {
   const [task,setTask]=useState(null),[result,setResult]=useState(null),[error,fail]=useState('');
+  const [assets,setAssets]=useState(null);
+  const withAssets=task?.action==='export'&&['all','knowledge'].includes(task.kind);
+  useEffect(()=>{
+    if(!withAssets)return;
+    let current=true;
+    Promise.all([window.lulu.knowledge('list'),task.kind==='all'?window.lulu.models('state'):null])
+      .then(([libs,models])=>{
+        if(!current)return;
+        const bytes=models?.value?.installed.filter(m=>m.official).reduce((sum,m)=>sum+m.bytes,0);
+        setAssets({vectors:!libs.ok||libs.value.some(l=>l.chunks&&l.retrieval?.ready),bytes});
+      }).catch(()=>{if(current)setAssets({vectors:true});});
+    return ()=>{current=false;};
+  },[task,withAssets]);
   const count=data.docs.reduce((sum,d)=>sum+d.count,0);
-  function select(next) {setTask(next);setResult(null);fail('');}
+  function select(next) {setAssets(null);setTask(next);setResult(null);fail('');}
   async function submit(event) {
     event.preventDefault();
     const form=event.currentTarget;
@@ -35,7 +48,8 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
     setBusy(true);fail('');
     try {
       const extra=backupInput(task.kind,task.action);
-      const r=await window.lulu.backup(task.kind,task.action,{password,prefs,...extra});
+      const r=await window.lulu.backup(task.kind,task.action,{password,prefs,...extra,
+        includeModels:!!form.elements.includeModels?.checked,includeVectors:!!form.elements.includeVectors?.checked});
       if(r.canceled)return;
       if(!r.ok)throw Error(r.error);
       if(task.action==='import')await restored(r);
@@ -55,6 +69,10 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
       <p>{t(exporting?group.tip:group.help)}</p>
       {exporting&&['all','files'].includes(kind)&&<p>{t('备份包括隐藏文件，可能含有敏感信息。请先保存所有修改。')}</p>}
       {exporting&&kind==='all'&&<p>{t(chatsTip)}</p>}
+      {['all','settings'].includes(kind)&&<p>{t('检索偏好随配置迁移。外部检索服务需重新授权，服务密钥不导出。')}</p>}
+      {withAssets&&!assets&&<small role="status">{t('加载')}</small>}
+      {withAssets&&assets?.vectors&&<label className="kb-choice"><input type="checkbox" name="includeVectors" disabled={busy} defaultChecked/><Caption name="包含向量索引"/></label>}
+      {withAssets&&kind==='all'&&assets&&assets.bytes!==0&&<label className="kb-choice"><input type="checkbox" name="includeModels" disabled={busy}/><Caption name="包含已安装的官方模型"/>{!!assets.bytes&&<small>{sizes(assets.bytes)}</small>}</label>}
       {!exporting&&['all','chats'].includes(kind)&&<p>{t('导入会在本机保存并合并当前会话中的可见问答。')}</p>}
       <label><Caption name="备份密码"/>
         <input name="password" type="password" autoFocus required autoComplete="off" minLength={8} maxLength={1024}
@@ -64,7 +82,7 @@ export function BackupSettings({prefs,data,restored,busy,setBusy,openHistory,bac
       <p className="backup-tip"><LockKeyhole size={15}/>{t(exporting?passwordTip:'只导入可信来源的备份。不会覆盖已有文档。')}</p>
       <div className="backup-actions">
         <button type="button" className="btn" onClick={()=>select(null)} disabled={busy}>{t('取消')}</button>
-        <button type="submit" className="btn primary" disabled={busy} data-backup="submit">
+        <button type="submit" className="btn primary" disabled={busy||(withAssets&&!assets)} data-backup="submit">
           {busy?<><LoaderCircle className="backup-spin" size={15}/>{t('正在处理备份')}</>:<><Icon size={15}/>{t(exporting?'选择保存位置':'选择备份文件')}</>}
         </button>
       </div>
